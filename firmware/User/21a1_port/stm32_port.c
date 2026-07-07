@@ -56,6 +56,8 @@ HAL_StatusTypeDef port_timer_set_sample_rate(float sample_rate_hz)
   uint32_t timer_clk;
   uint32_t prescaler;
   uint32_t period;
+  uint32_t total_ticks;
+  float actual_sample_rate_hz;
 
   if (!s_port_ready || (s_port.htim_trigger == NULL) || (sample_rate_hz <= 0.0f)) {
     return HAL_ERROR;
@@ -67,25 +69,40 @@ HAL_StatusTypeDef port_timer_set_sample_rate(float sample_rate_hz)
     timer_clk *= 2U;
   }
 
-  prescaler = (timer_clk / 1000000U);
+  total_ticks = (uint32_t)(((float)timer_clk / sample_rate_hz) + 0.5f);
+  if (total_ticks == 0U) {
+    total_ticks = 1U;
+  }
+
+  prescaler = (total_ticks + 65535U) / 65536U;
   if (prescaler == 0U) {
     prescaler = 1U;
   }
-  prescaler -= 1U;
+  if (prescaler > 65536U) {
+    prescaler = 65536U;
+  }
 
-  period = (uint32_t)((1000000.0f / sample_rate_hz) + 0.5f);
+  period = (uint32_t)(((float)timer_clk / ((float)prescaler * sample_rate_hz)) + 0.5f);
   if (period == 0U) {
     period = 1U;
   }
-  period -= 1U;
+  if (period > 65536U) {
+    period = 65536U;
+  }
 
   __HAL_TIM_DISABLE(s_port.htim_trigger);
-  __HAL_TIM_SET_PRESCALER(s_port.htim_trigger, prescaler);
-  __HAL_TIM_SET_AUTORELOAD(s_port.htim_trigger, period);
+  __HAL_TIM_SET_PRESCALER(s_port.htim_trigger, prescaler - 1U);
+  __HAL_TIM_SET_AUTORELOAD(s_port.htim_trigger, period - 1U);
   __HAL_TIM_SET_COUNTER(s_port.htim_trigger, 0U);
 
-  s_port.sample_rate_hz = sample_rate_hz;
+  actual_sample_rate_hz = (float)timer_clk / ((float)prescaler * (float)period);
+  s_port.sample_rate_hz = actual_sample_rate_hz;
   return HAL_OK;
+}
+
+float port_timer_get_sample_rate(void)
+{
+  return s_port.sample_rate_hz;
 }
 
 void port_timer_start(void)

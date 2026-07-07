@@ -30,6 +30,8 @@ extern float32_t THD;
 extern float32_t TIMER_val;
 extern uint8_t sample_rate_flag;
 
+void thd_calc_set_sample_rate(float32_t sample_rate_hz);
+float32_t thd_calc_get_fundamental_hz(void);
 void fft(void);
 void THD_calculation(void);
 

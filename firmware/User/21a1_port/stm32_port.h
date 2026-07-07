@@ -20,6 +20,7 @@ void port_init(const Stm32PortConfig *config);
 HAL_StatusTypeDef port_adc_start_dma(uint16_t *buffer, uint32_t length);
 void port_adc_stop(void);
 HAL_StatusTypeDef port_timer_set_sample_rate(float sample_rate_hz);
+float port_timer_get_sample_rate(void);
 void port_timer_start(void);
 void port_timer_stop(void);
 void port_uart0_write_byte(uint8_t data);

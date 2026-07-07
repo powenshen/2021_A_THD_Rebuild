@@ -24,7 +24,17 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 # MCU specific flags
 set(TARGET_FLAGS "-mcpu=cortex-m3 ")
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${TARGET_FLAGS}")
+#
+# Do not inherit host CFLAGS/CXXFLAGS from environments such as conda/base.
+# Host flags like -march=nocona or -fms-runtime-lib=dll are invalid for
+# arm-none-eabi-gcc and break the cross build before user code is compiled.
+#
+set(CMAKE_C_FLAGS "" CACHE STRING "" FORCE)
+set(CMAKE_ASM_FLAGS "" CACHE STRING "" FORCE)
+set(CMAKE_CXX_FLAGS "" CACHE STRING "" FORCE)
+set(CMAKE_EXE_LINKER_FLAGS "" CACHE STRING "" FORCE)
+
+set(CMAKE_C_FLAGS "${TARGET_FLAGS}")
 set(CMAKE_ASM_FLAGS "${CMAKE_C_FLAGS} -x assembler-with-cpp -MMD -MP")
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -fdata-sections -ffunction-sections -fstack-usage")
 
