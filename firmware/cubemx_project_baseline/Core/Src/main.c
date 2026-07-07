@@ -26,7 +26,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "app_thd.h"
+#include "all.h"
 
 /* USER CODE END Includes */
 
@@ -185,20 +185,21 @@ int main(void)
   MX_TIM3_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-  DiagUart_Write("\r\n[boot] USART1 ready before AppThd_Init\r\n");
+  DiagUart_Write("\r\n[boot] USART1 ready before A21_Init\r\n");
   DiagUart_WriteResetFlags(s_reset_flags);
 
-  AppThdConfig app_cfg = {
+  Stm32PortConfig port_cfg = {
     .hadc = &hadc1,
     .htim_trigger = &htim3,
-    .huart_log = &huart1,
+    .huart0 = &huart1,
+    .huart1 = NULL,
     .led_port = LED_R_GPIO_Port,
     .led_pin = LED_R_Pin,
     .sample_rate_hz = 64000.0f,
   };
 
-  AppThd_Init(&app_cfg);
-  AppThd_RunForever();
+  A21_Init(&port_cfg);
+  A21_RunForever();
 
   /* USER CODE END 2 */
 
@@ -262,7 +263,7 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
-  AppThd_OnAdcConvCplt(hadc);
+  A21_OnAdcConvCplt(hadc);
 }
 
 /* USER CODE END 4 */

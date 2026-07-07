@@ -45,17 +45,17 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
 # Add sources to executable
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
-    ../User/App/app_thd.c
-    ../User/App/thd_calc.c
-    ../User/Bsp/adc_capture.c
-    ../User/Bsp/bsp_log.c
+    ../User/21a1_port/empty_stm32.c
+    ../User/21a1_port/data_addr.c
+    ../User/21a1_port/uart.c
+    ../User/21a1_port/window.c
+    ../User/21a1_port/stm32_port.c
 )
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
-    ../User/App
-    ../User/Bsp
+    ../User/21a1_port
 )
 
 # Add project symbols (macros)

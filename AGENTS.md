@@ -18,6 +18,9 @@ Clean restart for 2021 电赛 A 题“信号失真度测量装置”.
 - Do not modify or fabricate `.ioc`; CubeMX-generated files should stay generated.
 - Keep hardware abstraction, acquisition, algorithm, measurement flow, and output protocol separated.
 - Record important design decisions in Markdown files.
+- Do not run CMake/build/flash commands in the sandbox; compilation, flashing, and board-level verification are performed by the user.
+- When firmware changes are made, report the exact files changed and the intended build/flash steps for the user to run locally.
+- Do not commit phase implementation changes until that phase has been built/flashed or otherwise verified by the user.
 
 ## Language
 
