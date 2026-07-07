@@ -96,6 +96,14 @@ void fft(void)
 
   fundamental_hz = ((float32_t)gFFTFreqIndex[0] * sample_rate_hz) / (float32_t)ADC_SAMPLE_SIZE;
 
+  if (sample_rate_flag == 0U) {
+    for (uint32_t i = 0; i < 4U; ++i) {
+      harmonic_magnitude[i] = 0.0f;
+      gFFTFreqIndex[i + 1U] = 0U;
+    }
+    return;
+  }
+
   for (uint32_t i = 0; i < 4U; ++i) {
     uint32_t target_bin = (uint32_t)gFFTFreqIndex[0] * (i + 2U);
     uint16_t search_start;

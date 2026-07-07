@@ -36,5 +36,6 @@ void THD_calculation(void);
 void A21_Init(const Stm32PortConfig *config);
 void A21_RunForever(void);
 void A21_OnAdcConvCplt(ADC_HandleTypeDef *hadc);
+void A21_OnUartRx(UART_HandleTypeDef *huart);
 
 #endif /* ALL_H */

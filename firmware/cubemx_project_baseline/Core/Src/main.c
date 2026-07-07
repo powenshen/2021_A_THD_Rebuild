@@ -37,12 +37,6 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define DIAG_RESET_PIN   (1UL << 0)
-#define DIAG_RESET_POR   (1UL << 1)
-#define DIAG_RESET_SFT   (1UL << 2)
-#define DIAG_RESET_IWDG  (1UL << 3)
-#define DIAG_RESET_WWDG  (1UL << 4)
-#define DIAG_RESET_LPWR  (1UL << 5)
 
 /* USER CODE END PD */
 
@@ -54,7 +48,6 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static uint32_t s_reset_flags;
 
 /* USER CODE END PV */
 
@@ -85,47 +78,6 @@ static void DiagDelay(volatile uint32_t cycles)
   }
 }
 
-static void DiagUart_Write(const char *text)
-{
-  const char *p = text;
-  uint16_t len = 0U;
-
-  if (text == NULL) {
-    return;
-  }
-
-  while (*p != '\0' && len < 120U) {
-    ++p;
-    ++len;
-  }
-
-  (void)HAL_UART_Transmit(&huart1, (uint8_t *)text, len, 1000U);
-}
-
-static void DiagUart_WriteResetFlags(uint32_t flags)
-{
-  DiagUart_Write("[boot] reset=");
-  if ((flags & DIAG_RESET_PIN) != 0U) {
-    DiagUart_Write("PIN ");
-  }
-  if ((flags & DIAG_RESET_POR) != 0U) {
-    DiagUart_Write("POR ");
-  }
-  if ((flags & DIAG_RESET_SFT) != 0U) {
-    DiagUart_Write("SFT ");
-  }
-  if ((flags & DIAG_RESET_IWDG) != 0U) {
-    DiagUart_Write("IWDG ");
-  }
-  if ((flags & DIAG_RESET_WWDG) != 0U) {
-    DiagUart_Write("WWDG ");
-  }
-  if ((flags & DIAG_RESET_LPWR) != 0U) {
-    DiagUart_Write("LPWR ");
-  }
-  DiagUart_Write("\r\n");
-}
-
 /* USER CODE END 0 */
 
 /**
@@ -145,27 +97,6 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-  s_reset_flags = 0U;
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_PINRST) != RESET) {
-    s_reset_flags |= DIAG_RESET_PIN;
-  }
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST) != RESET) {
-    s_reset_flags |= DIAG_RESET_POR;
-  }
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_SFTRST) != RESET) {
-    s_reset_flags |= DIAG_RESET_SFT;
-  }
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_IWDGRST) != RESET) {
-    s_reset_flags |= DIAG_RESET_IWDG;
-  }
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_WWDGRST) != RESET) {
-    s_reset_flags |= DIAG_RESET_WWDG;
-  }
-  if (__HAL_RCC_GET_FLAG(RCC_FLAG_LPWRRST) != RESET) {
-    s_reset_flags |= DIAG_RESET_LPWR;
-  }
-  __HAL_RCC_CLEAR_RESET_FLAGS();
-
   DiagLed_Init();
   HAL_GPIO_WritePin(LED_R_GPIO_Port, LED_R_Pin, GPIO_PIN_RESET);
 
@@ -185,9 +116,6 @@ int main(void)
   MX_TIM3_Init();
   MX_USART1_UART_Init();
   /* USER CODE BEGIN 2 */
-  DiagUart_Write("\r\n[boot] USART1 ready before A21_Init\r\n");
-  DiagUart_WriteResetFlags(s_reset_flags);
-
   Stm32PortConfig port_cfg = {
     .hadc = &hadc1,
     .htim_trigger = &htim3,
@@ -264,6 +192,11 @@ void SystemClock_Config(void)
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
   A21_OnAdcConvCplt(hadc);
+}
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+  A21_OnUartRx(huart);
 }
 
 /* USER CODE END 4 */

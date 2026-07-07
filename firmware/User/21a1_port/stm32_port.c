@@ -22,12 +22,21 @@ static uint32_t port_strlen_limited(const char *text, uint32_t max_len)
 
 void port_init(const Stm32PortConfig *config)
 {
+  ADC_ChannelConfTypeDef adc_channel = {0};
+
   if (config == NULL) {
     return;
   }
 
   s_port = *config;
   s_port_ready = true;
+
+  if (s_port.hadc != NULL) {
+    adc_channel.Channel = ADC_CHANNEL_12;
+    adc_channel.Rank = ADC_REGULAR_RANK_1;
+    adc_channel.SamplingTime = ADC_SAMPLETIME_1CYCLE_5;
+    (void)HAL_ADC_ConfigChannel(s_port.hadc, &adc_channel);
+  }
 
   if ((s_port.sample_rate_hz > 0.0f) && (s_port.htim_trigger != NULL)) {
     (void)port_timer_set_sample_rate(s_port.sample_rate_hz);
@@ -117,6 +126,32 @@ void port_timer_stop(void)
   if (s_port_ready && (s_port.htim_trigger != NULL)) {
     (void)HAL_TIM_Base_Stop(s_port.htim_trigger);
   }
+}
+
+HAL_StatusTypeDef port_uart_start_rx_it(uint8_t *data)
+{
+  if (!s_port_ready || (s_port.huart0 == NULL) || (data == NULL)) {
+    return HAL_ERROR;
+  }
+
+  HAL_NVIC_SetPriority(USART1_IRQn, 1U, 0U);
+  HAL_NVIC_EnableIRQ(USART1_IRQn);
+
+  return HAL_UART_Receive_IT(s_port.huart0, data, 1U);
+}
+
+bool port_uart_poll_byte(uint8_t *data)
+{
+  if (!s_port_ready || (s_port.huart0 == NULL) || (data == NULL)) {
+    return false;
+  }
+
+  if (__HAL_UART_GET_FLAG(s_port.huart0, UART_FLAG_RXNE) == RESET) {
+    return false;
+  }
+
+  *data = (uint8_t)(s_port.huart0->Instance->DR & 0xFFU);
+  return true;
 }
 
 void port_uart0_write_byte(uint8_t data)

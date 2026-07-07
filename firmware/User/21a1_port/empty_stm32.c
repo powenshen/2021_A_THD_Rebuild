@@ -1,5 +1,18 @@
 #include "all.h"
 
+#define A21_START_BYTE (88U)
+#define A21_ESTIMATE_SAMPLE_RATE_HZ (512000.0f)
+#define A21_MIN_SAMPLE_RATE_HZ (64000.0f)
+#define A21_MAX_SAMPLE_RATE_HZ (512000.0f)
+#define A21_MEASURE_FRAME_COUNT (4U)
+#define A21_IDLE_LED_PERIOD_MS (500U)
+
+typedef enum {
+  A21_STATE_IDLE = 0,
+  A21_STATE_ESTIMATE_FREQ,
+  A21_STATE_MEASURE_FRAMES,
+} A21_State;
+
 uint16_t gADCSamples[ADC_SAMPLE_SIZE];
 float32_t TIMER_val = 30.0f;
 uint8_t fft_flag;
@@ -8,7 +21,11 @@ uint8_t sample_rate_flag;
 float32_t THD_LOAD[4];
 
 static volatile bool s_adc_done;
+static volatile bool s_start_requested;
+static uint8_t s_uart_rx_byte;
 static uint32_t s_frame_count;
+static uint32_t s_idle_led_tick_ms;
+static A21_State s_state;
 
 static uint32_t scale_u32(float32_t value, float32_t scale)
 {
@@ -18,10 +35,22 @@ static uint32_t scale_u32(float32_t value, float32_t scale)
   return (uint32_t)((value * scale) + 0.5f);
 }
 
-static void A21_LogMeasurement(void)
+static float32_t clamp_f32(float32_t value, float32_t min_value, float32_t max_value)
 {
-  char line[192];
+  if (value < min_value) {
+    return min_value;
+  }
+  if (value > max_value) {
+    return max_value;
+  }
+  return value;
+}
+
+static void A21_LogMeasurement(const char *prefix)
+{
+  char line[224];
   uint32_t freq_x100 = scale_u32(thd_calc_get_fundamental_hz(), 100.0f);
+  uint32_t fs_x100 = scale_u32(port_timer_get_sample_rate(), 100.0f);
   uint32_t amp_x1000 = scale_u32(gFFTmaxValue, 1000.0f);
   uint32_t thd_percent_x100 = scale_u32(THD, 10000.0f);
   uint32_t h2_x1000 = 0U;
@@ -37,11 +66,13 @@ static void A21_LogMeasurement(void)
   }
 
   (void)snprintf(line, sizeof(line),
-                 "[21a1] frame=%lu f=%lu.%02luHz bin=%u amp=%lu.%03luadc "
-                 "h2=%lu.%03lu h3=%lu.%03lu h4=%lu.%03lu h5=%lu.%03lu "
-                 "THD=%lu.%02lu%%\r\n",
+                 "[21a1] %s frame=%lu f=%lu.%02luHz fs=%lu.%02luHz "
+                 "bin=%u amp=%lu.%03luadc h2=%lu.%03lu h3=%lu.%03lu "
+                 "h4=%lu.%03lu h5=%lu.%03lu THD=%lu.%02lu%%\r\n",
+                 prefix,
                  (unsigned long)s_frame_count,
                  (unsigned long)(freq_x100 / 100U), (unsigned long)(freq_x100 % 100U),
+                 (unsigned long)(fs_x100 / 100U), (unsigned long)(fs_x100 % 100U),
                  (unsigned int)gFFTFreqIndex[0],
                  (unsigned long)(amp_x1000 / 1000U), (unsigned long)(amp_x1000 % 1000U),
                  (unsigned long)(h2_x1000 / 1000U), (unsigned long)(h2_x1000 % 1000U),
@@ -61,8 +92,95 @@ static void A21_StartCapture(void)
   if (port_adc_start_dma(gADCSamples, ADC_SAMPLE_SIZE) == HAL_OK) {
     port_timer_start();
   } else {
+    s_state = A21_STATE_IDLE;
     port_log("[21a1] adc dma start failed\r\n");
   }
+}
+
+static void A21_StartMeasurement(void)
+{
+  memset(THD_LOAD, 0, sizeof(THD_LOAD));
+  sample_rate_flag = false;
+  fft_flag = A21_MEASURE_FRAME_COUNT;
+  THD = 0.0f;
+  TIMER_val = 30.0f;
+  s_frame_count = 0U;
+  s_state = A21_STATE_ESTIMATE_FREQ;
+
+  (void)port_timer_set_sample_rate(A21_ESTIMATE_SAMPLE_RATE_HZ);
+  thd_calc_set_sample_rate(port_timer_get_sample_rate());
+  port_log("[21a1] start measurement\r\n");
+  A21_StartCapture();
+}
+
+static void A21_HandleReceivedByte(uint8_t data)
+{
+  receiveflag = data;
+  if (receiveflag == A21_START_BYTE) {
+    s_start_requested = true;
+  }
+}
+
+static void A21_HandleEstimateFrame(void)
+{
+  float32_t fundamental_hz;
+  float32_t target_sample_rate_hz;
+
+  ++s_frame_count;
+  fft();
+  fundamental_hz = thd_calc_get_fundamental_hz();
+  A21_LogMeasurement("estimate");
+
+  if (fundamental_hz <= 0.0f) {
+    s_state = A21_STATE_IDLE;
+    port_log("[21a1] no fundamental detected\r\n");
+    return;
+  }
+
+  target_sample_rate_hz = clamp_f32(fundamental_hz * 64.0f,
+                                    A21_MIN_SAMPLE_RATE_HZ,
+                                    A21_MAX_SAMPLE_RATE_HZ);
+  if (port_timer_set_sample_rate(target_sample_rate_hz) != HAL_OK) {
+    s_state = A21_STATE_IDLE;
+    port_log("[21a1] timer sample rate update failed\r\n");
+    return;
+  }
+
+  thd_calc_set_sample_rate(port_timer_get_sample_rate());
+  sample_rate_flag = true;
+  fft_flag = A21_MEASURE_FRAME_COUNT;
+  s_state = A21_STATE_MEASURE_FRAMES;
+  A21_StartCapture();
+}
+
+static void A21_HandleMeasureFrame(void)
+{
+  uint32_t frame_index;
+
+  ++s_frame_count;
+  fft();
+  THD_calculation();
+
+  frame_index = A21_MEASURE_FRAME_COUNT - (uint32_t)fft_flag;
+  if (frame_index < A21_MEASURE_FRAME_COUNT) {
+    THD_LOAD[frame_index] = THD;
+  }
+
+  A21_LogMeasurement("measure");
+
+  if (fft_flag > 0U) {
+    --fft_flag;
+  }
+
+  if (fft_flag > 0U) {
+    A21_StartCapture();
+    return;
+  }
+
+  THD = (THD_LOAD[0] + THD_LOAD[1] + THD_LOAD[2] + THD_LOAD[3]) / 4.0f;
+  A21_LogMeasurement("final");
+  port_led_toggle();
+  s_state = A21_STATE_IDLE;
 }
 
 void A21_Init(const Stm32PortConfig *config)
@@ -73,30 +191,58 @@ void A21_Init(const Stm32PortConfig *config)
   }
 
   sample_rate_flag = false;
-  fft_flag = 4U;
+  fft_flag = A21_MEASURE_FRAME_COUNT;
   TIMER_val = 30.0f;
   s_adc_done = false;
+  s_start_requested = false;
   s_frame_count = 0U;
+  s_idle_led_tick_ms = HAL_GetTick();
+  s_state = A21_STATE_IDLE;
 
-  port_log("\r\n[21a1] lightweight STM32 port init\r\n");
-  port_log("[21a1] Phase2 fixed-rate 1kHz THD loop\r\n");
-  A21_StartCapture();
+  port_log("\r\n[21a1] STM32 phase3 ready\r\n");
+  port_log("[21a1] send byte 88 / 0x58 / X to start one measurement\r\n");
+  if (port_uart_start_rx_it(&s_uart_rx_byte) != HAL_OK) {
+    port_log("[21a1] uart rx start failed\r\n");
+  }
 }
 
 void A21_RunForever(void)
 {
   while (1) {
-    if (s_adc_done) {
-      s_adc_done = false;
-      port_timer_stop();
+    uint8_t polled_byte;
 
-      ++s_frame_count;
-      fft();
-      THD_calculation();
-      A21_LogMeasurement();
+    if (port_uart_poll_byte(&polled_byte)) {
+      A21_HandleReceivedByte(polled_byte);
+      (void)port_uart_start_rx_it(&s_uart_rx_byte);
+    }
 
-      port_led_toggle();
-      A21_StartCapture();
+    if (s_start_requested) {
+      s_start_requested = false;
+      if (s_state == A21_STATE_IDLE) {
+        A21_StartMeasurement();
+      } else {
+        port_log("[21a1] measurement busy\r\n");
+      }
+    }
+
+    if (!s_adc_done) {
+      if ((s_state == A21_STATE_IDLE) &&
+          ((HAL_GetTick() - s_idle_led_tick_ms) >= A21_IDLE_LED_PERIOD_MS)) {
+        s_idle_led_tick_ms = HAL_GetTick();
+        port_led_toggle();
+      }
+      continue;
+    }
+
+    s_adc_done = false;
+    port_timer_stop();
+
+    if (s_state == A21_STATE_ESTIMATE_FREQ) {
+      A21_HandleEstimateFrame();
+    } else if (s_state == A21_STATE_MEASURE_FRAMES) {
+      A21_HandleMeasureFrame();
+    } else {
+      port_adc_stop();
     }
   }
 }
@@ -105,4 +251,13 @@ void A21_OnAdcConvCplt(ADC_HandleTypeDef *hadc)
 {
   (void)hadc;
   s_adc_done = true;
+}
+
+void A21_OnUartRx(UART_HandleTypeDef *huart)
+{
+  (void)huart;
+
+  A21_HandleReceivedByte(s_uart_rx_byte);
+
+  (void)port_uart_start_rx_it(&s_uart_rx_byte);
 }

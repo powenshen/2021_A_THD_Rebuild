@@ -23,6 +23,8 @@ HAL_StatusTypeDef port_timer_set_sample_rate(float sample_rate_hz);
 float port_timer_get_sample_rate(void);
 void port_timer_start(void);
 void port_timer_stop(void);
+HAL_StatusTypeDef port_uart_start_rx_it(uint8_t *data);
+bool port_uart_poll_byte(uint8_t *data);
 void port_uart0_write_byte(uint8_t data);
 void port_uart1_write_byte(uint8_t data);
 void port_log(const char *text);
