@@ -9,12 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "arm_math.h"
 #include "stm32_port.h"
 #include "uart.h"
 #include "window.h"
-
-typedef float float32_t;
-typedef double float64_t;
 
 #ifndef PI
 #define PI (3.14159265358979323846f)

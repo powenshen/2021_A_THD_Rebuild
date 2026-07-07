@@ -1,4 +1,5 @@
 #include "all.h"
+#include "arm_const_structs.h"
 
 int32_t ave;
 float32_t gFFTmaxValue;
@@ -8,84 +9,50 @@ float32_t THD;
 
 static float32_t sample_rate_hz = 64000.0f;
 static float32_t fundamental_hz;
-static float32_t window_sum;
 
-static void calc_window_sum_once(void)
+static float32_t gFFTInput[ADC_SAMPLE_SIZE * 2U];
+static float32_t gFFTOutput[ADC_SAMPLE_SIZE];
+
+static void clear_result(void)
 {
-  if (window_sum > 0.0f) {
-    return;
-  }
+  gFFTmaxValue = 0.0f;
+  fundamental_hz = 0.0f;
+  gFFTFreqIndex[0] = 0U;
 
-  for (uint32_t i = 0; i < ADC_SAMPLE_SIZE; ++i) {
-    window_sum += hanning_2048[i];
-  }
-
-  if (window_sum <= 0.0f) {
-    window_sum = (float32_t)ADC_SAMPLE_SIZE;
+  for (uint32_t i = 0; i < 4U; ++i) {
+    harmonic_magnitude[i] = 0.0f;
+    gFFTFreqIndex[i + 1U] = 0U;
   }
 }
 
-static float32_t goertzel_bin_magnitude(uint16_t bin)
+static void find_max_in_range(uint16_t start_bin, uint16_t width, float32_t *max_value, uint16_t *max_index)
 {
-  float32_t s0;
-  float32_t s1 = 0.0f;
-  float32_t s2 = 0.0f;
-  float32_t coeff;
-  float32_t power;
-  float32_t omega;
-
-  if ((bin == 0U) || (bin >= (ADC_SAMPLE_SIZE / 2U))) {
-    return 0.0f;
-  }
-
-  omega = (2.0f * PI * (float32_t)bin) / (float32_t)ADC_SAMPLE_SIZE;
-  coeff = 2.0f * cosf(omega);
-
-  for (uint32_t i = 0; i < ADC_SAMPLE_SIZE; ++i) {
-    float32_t sample = ((float32_t)((int32_t)gADCSamples[i] - ave)) * hanning_2048[i];
-    s0 = sample + (coeff * s1) - s2;
-    s2 = s1;
-    s1 = s0;
-  }
-
-  power = (s1 * s1) + (s2 * s2) - (coeff * s1 * s2);
-  if (power <= 0.0f) {
-    return 0.0f;
-  }
-
-  return (2.0f * sqrtf(power)) / window_sum;
-}
-
-static uint16_t search_max_bin(uint16_t start_bin, uint16_t end_bin, float32_t *max_value)
-{
-  uint16_t max_bin = start_bin;
   float32_t local_max = 0.0f;
+  uint32_t local_index = 0U;
 
   if (start_bin == 0U) {
     start_bin = 1U;
   }
-  if (end_bin >= (ADC_SAMPLE_SIZE / 2U)) {
-    end_bin = (ADC_SAMPLE_SIZE / 2U) - 1U;
-  }
-  if (start_bin > end_bin) {
-    if (max_value != NULL) {
-      *max_value = 0.0f;
-    }
-    return 0U;
+
+  if (start_bin >= (ADC_SAMPLE_SIZE / 2U)) {
+    *max_value = 0.0f;
+    *max_index = 0U;
+    return;
   }
 
-  for (uint16_t bin = start_bin; bin <= end_bin; ++bin) {
-    float32_t magnitude = goertzel_bin_magnitude(bin);
-    if (magnitude > local_max) {
-      local_max = magnitude;
-      max_bin = bin;
-    }
+  if (((uint32_t)start_bin + width) > (ADC_SAMPLE_SIZE / 2U)) {
+    width = (uint16_t)((ADC_SAMPLE_SIZE / 2U) - start_bin);
   }
 
-  if (max_value != NULL) {
-    *max_value = local_max;
+  if (width == 0U) {
+    *max_value = 0.0f;
+    *max_index = 0U;
+    return;
   }
-  return max_bin;
+
+  arm_max_f32(&gFFTOutput[start_bin], width, &local_max, &local_index);
+  *max_value = local_max;
+  *max_index = (uint16_t)((uint32_t)start_bin + local_index);
 }
 
 void thd_calc_set_sample_rate(float32_t value_hz)
@@ -102,50 +69,45 @@ float32_t thd_calc_get_fundamental_hz(void)
 
 void fft(void)
 {
-  uint16_t expected_1khz_bin;
-  uint16_t search_start;
-  uint16_t search_end;
-
-  calc_window_sum_once();
-
   ave = 0;
   for (uint32_t i = 0; i < ADC_SAMPLE_SIZE; ++i) {
     ave += (int32_t)gADCSamples[i];
   }
   ave /= (int32_t)ADC_SAMPLE_SIZE;
 
-  /*
-   * Phase 2 keeps the 21A-1 FFT/THD function boundary, but uses a compact
-   * Goertzel bin search for the fixed 64 kS/s, 1 kHz bring-up target. This
-   * avoids pulling CMSIS-DSP before the STM32 acquisition path is verified.
-   */
-  expected_1khz_bin = (uint16_t)(((1000.0f * (float32_t)ADC_SAMPLE_SIZE) / sample_rate_hz) + 0.5f);
-  if (expected_1khz_bin < 4U) {
-    expected_1khz_bin = 4U;
+  for (uint32_t i = 0; i < ADC_SAMPLE_SIZE; ++i) {
+    gFFTInput[i * 2U] = ((float32_t)((int32_t)gADCSamples[i] - ave)) * hanning_2048[i];
+    gFFTInput[(i * 2U) + 1U] = 0.0f;
   }
 
-  search_start = (expected_1khz_bin > 12U) ? (uint16_t)(expected_1khz_bin - 12U) : 1U;
-  search_end = expected_1khz_bin + 12U;
-  gFFTFreqIndex[0] = search_max_bin(search_start, search_end, &gFFTmaxValue);
+  arm_cfft_f32(&arm_cfft_sR_f32_len2048, gFFTInput, 0, 1);
+  arm_cmplx_mag_f32(gFFTInput, gFFTOutput, ADC_SAMPLE_SIZE);
 
+  gFFTOutput[0] /= (float32_t)ADC_SAMPLE_SIZE;
+  for (uint32_t i = 1; i < ADC_SAMPLE_SIZE; ++i) {
+    gFFTOutput[i] /= ((float32_t)ADC_SAMPLE_SIZE / 2.0f);
+  }
+
+  find_max_in_range(1U, (uint16_t)((ADC_SAMPLE_SIZE / 2U) - 1U), &gFFTmaxValue, &gFFTFreqIndex[0]);
   if (gFFTmaxValue < 1.0f) {
-    gFFTmaxValue = 0.0f;
-    fundamental_hz = 0.0f;
-    for (uint32_t i = 0; i < 4U; ++i) {
-      harmonic_magnitude[i] = 0.0f;
-      gFFTFreqIndex[i + 1U] = 0U;
-    }
+    clear_result();
     return;
   }
 
   fundamental_hz = ((float32_t)gFFTFreqIndex[0] * sample_rate_hz) / (float32_t)ADC_SAMPLE_SIZE;
 
   for (uint32_t i = 0; i < 4U; ++i) {
-    uint16_t target_bin = (uint16_t)(gFFTFreqIndex[0] * (uint16_t)(i + 2U));
-    uint16_t harmonic_start = (target_bin > 2U) ? (uint16_t)(target_bin - 2U) : 1U;
-    uint16_t harmonic_end = target_bin + 2U;
+    uint32_t target_bin = (uint32_t)gFFTFreqIndex[0] * (i + 2U);
+    uint16_t search_start;
 
-    gFFTFreqIndex[i + 1U] = search_max_bin(harmonic_start, harmonic_end, &harmonic_magnitude[i]);
+    if (target_bin >= (ADC_SAMPLE_SIZE / 2U)) {
+      harmonic_magnitude[i] = 0.0f;
+      gFFTFreqIndex[i + 1U] = 0U;
+      continue;
+    }
+
+    search_start = (target_bin > 10U) ? (uint16_t)(target_bin - 10U) : 1U;
+    find_max_in_range(search_start, 21U, &harmonic_magnitude[i], &gFFTFreqIndex[i + 1U]);
   }
 }
 

@@ -37,6 +37,27 @@ add_executable(${CMAKE_PROJECT_NAME})
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+set(CMSIS_DSP_DIR ${CMAKE_CURRENT_SOURCE_DIR}/Drivers/CMSIS/DSP)
+
+add_library(cmsis_dsp OBJECT
+    ${CMSIS_DSP_DIR}/Source/CommonTables/arm_common_tables.c
+    ${CMSIS_DSP_DIR}/Source/CommonTables/arm_const_structs.c
+    ${CMSIS_DSP_DIR}/Source/TransformFunctions/arm_cfft_f32.c
+    ${CMSIS_DSP_DIR}/Source/TransformFunctions/arm_cfft_radix8_f32.c
+    ${CMSIS_DSP_DIR}/Source/TransformFunctions/arm_bitreversal2.S
+    ${CMSIS_DSP_DIR}/Source/ComplexMathFunctions/arm_cmplx_mag_f32.c
+    ${CMSIS_DSP_DIR}/Source/StatisticsFunctions/arm_max_f32.c
+)
+
+target_include_directories(cmsis_dsp PUBLIC
+    ${CMSIS_DSP_DIR}/Include
+    ${CMAKE_CURRENT_SOURCE_DIR}/Drivers/CMSIS/Include
+)
+
+target_compile_definitions(cmsis_dsp PUBLIC
+    ARM_MATH_CM3
+)
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
@@ -56,11 +77,13 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
     ../User/21a1_port
+    ${CMSIS_DSP_DIR}/Include
 )
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
+    ARM_MATH_CM3
 )
 
 # Remove wrong libob.a library dependency when using cpp files
@@ -69,6 +92,7 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
+    cmsis_dsp
     m
 
     # Add user defined libraries
