@@ -13,6 +13,8 @@ static float32_t fundamental_hz;
 static float32_t gFFTInput[ADC_SAMPLE_SIZE * 2U];
 static float32_t gFFTOutput[ADC_SAMPLE_SIZE];
 
+#define THD_MAIN_LOBE_HALF_WIDTH (1U)
+
 static void clear_result(void)
 {
   gFFTmaxValue = 0.0f;
@@ -55,6 +57,29 @@ static void find_max_in_range(uint16_t start_bin, uint16_t width, float32_t *max
   *max_index = (uint16_t)((uint32_t)start_bin + local_index);
 }
 
+static float32_t get_lobe_energy_magnitude(uint16_t center_bin, uint16_t half_width)
+{
+  float64_t energy = 0.0;
+  uint32_t start_bin;
+  uint32_t end_bin;
+
+  if ((center_bin == 0U) || (center_bin >= (ADC_SAMPLE_SIZE / 2U))) {
+    return 0.0f;
+  }
+
+  start_bin = (center_bin > half_width) ? ((uint32_t)center_bin - half_width) : 1U;
+  end_bin = (uint32_t)center_bin + half_width;
+  if (end_bin >= (ADC_SAMPLE_SIZE / 2U)) {
+    end_bin = (ADC_SAMPLE_SIZE / 2U) - 1U;
+  }
+
+  for (uint32_t i = start_bin; i <= end_bin; ++i) {
+    energy += (float64_t)gFFTOutput[i] * (float64_t)gFFTOutput[i];
+  }
+
+  return (float32_t)sqrt(energy);
+}
+
 void thd_calc_set_sample_rate(float32_t value_hz)
 {
   if (value_hz > 0.0f) {
@@ -93,6 +118,7 @@ void fft(void)
     clear_result();
     return;
   }
+  gFFTmaxValue = get_lobe_energy_magnitude(gFFTFreqIndex[0], THD_MAIN_LOBE_HALF_WIDTH);
 
   fundamental_hz = ((float32_t)gFFTFreqIndex[0] * sample_rate_hz) / (float32_t)ADC_SAMPLE_SIZE;
 
@@ -116,6 +142,7 @@ void fft(void)
 
     search_start = (target_bin > 10U) ? (uint16_t)(target_bin - 10U) : 1U;
     find_max_in_range(search_start, 21U, &harmonic_magnitude[i], &gFFTFreqIndex[i + 1U]);
+    harmonic_magnitude[i] = get_lobe_energy_magnitude(gFFTFreqIndex[i + 1U], THD_MAIN_LOBE_HALF_WIDTH);
   }
 }
 
