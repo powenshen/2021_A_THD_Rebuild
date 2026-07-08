@@ -31,14 +31,38 @@ ports the 21A-1 measurement flow and makes the sampling rate adaptive.
 - `stm32_port.c` reconfigures ADC1 channel 12 to `ADC_SAMPLETIME_1CYCLE_5`
   after CubeMX initialization. The `.ioc` and generated ADC init code are not
   edited.
-- The initial estimate sample rate is `512000 Hz`. After estimation:
+- The initial estimate sample rate is `700000 Hz`. After estimation:
 
 ```text
-target_fs = clamp(fundamental_hz * 64, 64000, 512000)
+target_fs = clamp(fundamental_hz * 64, 64000, 700000)
 ```
 
 The actual TIM3 rate returned by `port_timer_get_sample_rate()` is passed back
 to the FFT frequency calculation.
+
+This is an exploratory high-frequency setting for the research branch. With the
+current 72 MHz clock tree, the ADC clock remains 12 MHz, and ADC1 channel 12 is
+reconfigured to the shortest sampling time in user code. The expected effective
+upper region for complete 2nd to 5th harmonic THD is therefore around:
+
+```text
+nyquist = fs / 2
+complete 5th harmonic condition: fundamental_hz * 5 < nyquist
+at fs ~= 700 kS/s: fundamental_hz < 70 kHz
+```
+
+The UART log now prints:
+
+```text
+hmax=<n> valid=full|partial
+```
+
+`hmax` is the highest harmonic order below Nyquist according to the measured
+fundamental and actual timer sample rate. `valid=full` means `hmax >= 5`, so the
+reported THD includes harmonics 2 to 5. `valid=partial` means at least one of
+the required harmonics is outside the directly observable band; in that case the
+THD number is useful as a partial diagnostic only, not as a complete contest THD
+result.
 
 ## Test Procedure
 
@@ -71,11 +95,52 @@ Suggested signal tests:
 | 1 kHz sine, 300 mVpp or 600 mVpp | Estimate near 1 kHz; final sample rate near 64 kS/s; THD similar to Phase 2.5. |
 | 1 kHz square | `h3` near `0.333`, `h5` near `0.200`, THD near `38.9%`. |
 | 1 kHz triangle | `h3` near `0.111`, `h5` near `0.040`, THD near `11.8%`. |
-| 10 kHz sine | Estimate and four-frame measurement complete; final sample rate near 512 kS/s. |
-| 50 kHz sine | Used for flow stability only; THD precision is not a Phase 3 pass condition. |
+| 10 kHz sine | Estimate and four-frame measurement complete; final sample rate near 700 kS/s. |
+| 50 kHz square | `valid=full`; `h3` and `h5` should still be close to square-wave theory. |
+| 60 kHz square | `valid=full`; `h3` should be close to `0.333`, `h5` may show more edge/front-end error. |
+| 70 kHz square | Boundary case; expect `hmax` near `5`, and judge mainly by repeatability and harmonic trend. |
+| 80 kHz square | Expected `valid=partial`; complete THD should not be claimed. |
 
 Each started measurement should print one `estimate` line, four `measure` lines,
 and one `final` line.
+
+## THD Accuracy Judgment
+
+Use these checks before treating a THD number as accurate:
+
+1. The final line must show `valid=full`. If it shows `valid=partial`, the 2nd to
+   5th harmonic set is incomplete because one or more harmonic bins exceed
+   Nyquist.
+2. The actual logged `fs` should be stable across repeated measurements at the
+   same input frequency.
+3. The estimated `f` should match the signal generator within the FFT bin
+   resolution:
+
+```text
+bin_resolution = fs / 2048
+acceptable frequency quantization error is roughly within one bin
+```
+
+4. For square-wave validation, compare normalized harmonics against theory:
+
+```text
+h3 ~= 1/3 = 0.333
+h5 ~= 1/5 = 0.200
+THD(2..5 only) ~= sqrt((1/3)^2 + (1/5)^2) = 38.87%
+```
+
+5. For triangle-wave validation, compare:
+
+```text
+h3 ~= 1/9 = 0.111
+h5 ~= 1/25 = 0.040
+THD(2..5 only) ~= sqrt((1/9)^2 + (1/25)^2) = 11.81%
+```
+
+6. Pure sine is not a sufficient proof of high-frequency THD accuracy. The
+   current algorithm searches around harmonic bins and may pick noise or
+   front-end spurs as small harmonics. Use sine mainly to check frequency
+   estimation, amplitude trend, clipping, and noise floor.
 
 ## Known Limits
 
@@ -86,4 +151,7 @@ and one `final` line.
 - For a 100 kHz fundamental, the 5th harmonic is 500 kHz. Phase 3 can exercise
   the adaptive flow, but meeting the full 100 kHz THD target still requires
   hardware and sampling validation.
+- At the 700 kS/s research setting, 70 kHz is already a boundary case for full
+  2nd to 5th harmonic THD. Results above that frequency must be treated as
+  partial unless a different sampling architecture is introduced.
 - Do not commit Phase 3 until the build and board behavior above are verified.

@@ -1,11 +1,12 @@
 #include "all.h"
 
 #define A21_START_BYTE (88U)
-#define A21_ESTIMATE_SAMPLE_RATE_HZ (512000.0f)
+#define A21_ESTIMATE_SAMPLE_RATE_HZ (700000.0f)
 #define A21_MIN_SAMPLE_RATE_HZ (64000.0f)
-#define A21_MAX_SAMPLE_RATE_HZ (512000.0f)
+#define A21_MAX_SAMPLE_RATE_HZ (700000.0f)
 #define A21_MEASURE_FRAME_COUNT (4U)
 #define A21_IDLE_LED_PERIOD_MS (500U)
+#define A21_REQUIRED_HARMONIC_ORDER (5U)
 
 typedef enum {
   A21_STATE_IDLE = 0,
@@ -46,9 +47,25 @@ static float32_t clamp_f32(float32_t value, float32_t min_value, float32_t max_v
   return value;
 }
 
+static uint32_t get_measurable_harmonic_order(float32_t fundamental_hz, float32_t sample_rate_hz)
+{
+  float32_t nyquist_hz;
+
+  if ((fundamental_hz <= 0.0f) || (sample_rate_hz <= 0.0f)) {
+    return 0U;
+  }
+
+  nyquist_hz = sample_rate_hz / 2.0f;
+  return (uint32_t)(nyquist_hz / fundamental_hz);
+}
+
 static void A21_LogMeasurement(const char *prefix)
 {
-  char line[224];
+  char line[256];
+  float32_t fundamental_hz = thd_calc_get_fundamental_hz();
+  float32_t sample_rate_hz = port_timer_get_sample_rate();
+  uint32_t measurable_harmonic_order = get_measurable_harmonic_order(fundamental_hz, sample_rate_hz);
+  const char *valid_text = (measurable_harmonic_order >= A21_REQUIRED_HARMONIC_ORDER) ? "full" : "partial";
   uint32_t freq_x100 = scale_u32(thd_calc_get_fundamental_hz(), 100.0f);
   uint32_t fs_x100 = scale_u32(port_timer_get_sample_rate(), 100.0f);
   uint32_t amp_x1000 = scale_u32(gFFTmaxValue, 1000.0f);
@@ -68,7 +85,7 @@ static void A21_LogMeasurement(const char *prefix)
   (void)snprintf(line, sizeof(line),
                  "[21a1] %s frame=%lu f=%lu.%02luHz fs=%lu.%02luHz "
                  "bin=%u amp=%lu.%03luadc h2=%lu.%03lu h3=%lu.%03lu "
-                 "h4=%lu.%03lu h5=%lu.%03lu THD=%lu.%02lu%%\r\n",
+                 "h4=%lu.%03lu h5=%lu.%03lu THD=%lu.%02lu%% hmax=%lu valid=%s\r\n",
                  prefix,
                  (unsigned long)s_frame_count,
                  (unsigned long)(freq_x100 / 100U), (unsigned long)(freq_x100 % 100U),
@@ -80,7 +97,9 @@ static void A21_LogMeasurement(const char *prefix)
                  (unsigned long)(h4_x1000 / 1000U), (unsigned long)(h4_x1000 % 1000U),
                  (unsigned long)(h5_x1000 / 1000U), (unsigned long)(h5_x1000 % 1000U),
                  (unsigned long)(thd_percent_x100 / 100U),
-                 (unsigned long)(thd_percent_x100 % 100U));
+                 (unsigned long)(thd_percent_x100 % 100U),
+                 (unsigned long)measurable_harmonic_order,
+                 valid_text);
   port_log(line);
 }
 
