@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "arm_math.h"
+#include "ets_calc.h"
 #include "stm32_port.h"
 #include "uart.h"
 #include "window.h"

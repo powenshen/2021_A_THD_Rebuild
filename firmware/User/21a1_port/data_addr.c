@@ -80,6 +80,43 @@ static float32_t get_lobe_energy_magnitude(uint16_t center_bin, uint16_t half_wi
   return (float32_t)sqrt(energy);
 }
 
+static float32_t get_interpolated_peak_bin(uint16_t center_bin)
+{
+  float32_t left;
+  float32_t center;
+  float32_t right;
+  float32_t denominator;
+  float32_t delta;
+
+  if ((center_bin <= 1U) || (center_bin >= ((ADC_SAMPLE_SIZE / 2U) - 1U))) {
+    return (float32_t)center_bin;
+  }
+
+  left = gFFTOutput[center_bin - 1U];
+  center = gFFTOutput[center_bin];
+  right = gFFTOutput[center_bin + 1U];
+  if ((left <= 0.0f) || (center <= 0.0f) || (right <= 0.0f)) {
+    return (float32_t)center_bin;
+  }
+
+  left = logf(left);
+  center = logf(center);
+  right = logf(right);
+  denominator = left - (2.0f * center) + right;
+  if (fabsf(denominator) < 1.0e-12f) {
+    return (float32_t)center_bin;
+  }
+
+  delta = 0.5f * (left - right) / denominator;
+  if (delta > 0.5f) {
+    delta = 0.5f;
+  } else if (delta < -0.5f) {
+    delta = -0.5f;
+  }
+
+  return (float32_t)center_bin + delta;
+}
+
 void thd_calc_set_sample_rate(float32_t value_hz)
 {
   if (value_hz > 0.0f) {
@@ -120,7 +157,8 @@ void fft(void)
   }
   gFFTmaxValue = get_lobe_energy_magnitude(gFFTFreqIndex[0], THD_MAIN_LOBE_HALF_WIDTH);
 
-  fundamental_hz = ((float32_t)gFFTFreqIndex[0] * sample_rate_hz) / (float32_t)ADC_SAMPLE_SIZE;
+  fundamental_hz = (get_interpolated_peak_bin(gFFTFreqIndex[0]) * sample_rate_hz) /
+                   (float32_t)ADC_SAMPLE_SIZE;
 
   if (sample_rate_flag == 0U) {
     for (uint32_t i = 0; i < 4U; ++i) {
