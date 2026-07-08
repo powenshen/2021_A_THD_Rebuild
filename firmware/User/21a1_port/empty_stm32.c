@@ -139,6 +139,21 @@ static float32_t get_sequential_sample_rate(float32_t fundamental_hz)
          (1.0f + (1.0f / (float32_t)A21_SEQ_PHASE_POINTS));
 }
 
+static void get_normalized_harmonics(float32_t normalized_harmonics[4])
+{
+  for (uint32_t i = 0U; i < 4U; ++i) {
+    normalized_harmonics[i] = 0.0f;
+  }
+
+  if (gFFTmaxValue <= 0.0f) {
+    return;
+  }
+
+  for (uint32_t i = 0U; i < 4U; ++i) {
+    normalized_harmonics[i] = harmonic_magnitude[i] / gFFTmaxValue;
+  }
+}
+
 static void A21_LogMeasurement(const char *prefix)
 {
   char line[256];
@@ -251,6 +266,7 @@ static void A21_StartMeasurement(void)
   (void)port_timer_set_sample_rate(A21_ESTIMATE_SAMPLE_RATE_HZ);
   thd_calc_set_sample_rate(port_timer_get_sample_rate());
   port_log("[21a1] start measurement\r\n");
+  A21_LcdShowMeasuring();
   A21_StartCapture();
 }
 
@@ -356,6 +372,24 @@ static void A21_HandleMeasureFrame(void)
 
   THD = (THD_LOAD[0] + THD_LOAD[1] + THD_LOAD[2] + THD_LOAD[3]) / 4.0f;
   A21_LogMeasurement("final");
+  {
+    float32_t normalized_harmonics[4];
+
+    get_normalized_harmonics(normalized_harmonics);
+    A21_LcdShowResult(thd_calc_get_fundamental_hz(),
+                      port_timer_get_sample_rate(),
+                      gFFTmaxValue,
+                      normalized_harmonics,
+                      THD,
+                      gADCSamples,
+                      ADC_SAMPLE_SIZE,
+                      false);
+    A21_OutputMeasurement(thd_calc_get_fundamental_hz(),
+                          port_timer_get_sample_rate(),
+                          gFFTmaxValue,
+                          normalized_harmonics,
+                          THD);
+  }
   port_led_toggle();
   s_state = A21_STATE_IDLE;
 }
@@ -381,6 +415,19 @@ static void A21_HandleSeqFrame(void)
   THD = result.thd;
 
   A21_LogSeqResult(&result);
+  A21_LcdShowResult(s_seq_fundamental_hz,
+                    port_timer_get_sample_rate(),
+                    result.fundamental_magnitude,
+                    result.normalized_harmonic,
+                    result.thd,
+                    gADCSamples,
+                    s_seq_sample_count,
+                    true);
+  A21_OutputMeasurement(s_seq_fundamental_hz,
+                        port_timer_get_sample_rate(),
+                        result.fundamental_magnitude,
+                        result.normalized_harmonic,
+                        result.thd);
   port_led_toggle();
   s_state = A21_STATE_IDLE;
 }
@@ -388,6 +435,8 @@ static void A21_HandleSeqFrame(void)
 void A21_Init(const Stm32PortConfig *config)
 {
   port_init(config);
+  A21_LcdInit();
+  A21_LcdShowReady();
   if (config != NULL) {
     thd_calc_set_sample_rate(port_timer_get_sample_rate());
   }

@@ -69,6 +69,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ../User/21a1_port/empty_stm32.c
     ../User/21a1_port/data_addr.c
     ../User/21a1_port/ets_calc.c
+    ../User/21a1_port/bsp_lcd.c
+    ../User/21a1_port/a21_lcd_ui.c
     ../User/21a1_port/uart.c
     ../User/21a1_port/window.c
     ../User/21a1_port/stm32_port.c
