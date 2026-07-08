@@ -31,10 +31,10 @@ ports the 21A-1 measurement flow and makes the sampling rate adaptive.
 - `stm32_port.c` reconfigures ADC1 channel 12 to `ADC_SAMPLETIME_1CYCLE_5`
   after CubeMX initialization. The `.ioc` and generated ADC init code are not
   edited.
-- The initial estimate sample rate is `700000 Hz`. After estimation:
+- The initial estimate sample rate is `750000 Hz`. After estimation:
 
 ```text
-target_fs = clamp(fundamental_hz * 64, 64000, 700000)
+target_fs = clamp(fundamental_hz * 64, 64000, 750000)
 ```
 
 The actual TIM3 rate returned by `port_timer_get_sample_rate()` is passed back
@@ -48,7 +48,7 @@ upper region for complete 2nd to 5th harmonic THD is therefore around:
 ```text
 nyquist = fs / 2
 complete 5th harmonic condition: fundamental_hz * 5 < nyquist
-at fs ~= 700 kS/s: fundamental_hz < 70 kHz
+at fs ~= 750 kS/s: fundamental_hz < 75 kHz
 ```
 
 The UART log now prints:
@@ -95,11 +95,12 @@ Suggested signal tests:
 | 1 kHz sine, 300 mVpp or 600 mVpp | Estimate near 1 kHz; final sample rate near 64 kS/s; THD similar to Phase 2.5. |
 | 1 kHz square | `h3` near `0.333`, `h5` near `0.200`, THD near `38.9%`. |
 | 1 kHz triangle | `h3` near `0.111`, `h5` near `0.040`, THD near `11.8%`. |
-| 10 kHz sine | Estimate and four-frame measurement complete; final sample rate near 700 kS/s. |
+| 10 kHz sine | Estimate and four-frame measurement complete; final sample rate near 640 kS/s. |
 | 50 kHz square | `valid=full`; `h3` and `h5` should still be close to square-wave theory. |
 | 60 kHz square | `valid=full`; `h3` should be close to `0.333`, `h5` may show more edge/front-end error. |
-| 70 kHz square | Boundary case; expect `hmax` near `5`, and judge mainly by repeatability and harmonic trend. |
-| 80 kHz square | Expected `valid=partial`; complete THD should not be claimed. |
+| 70 kHz square | `valid=full` is expected; judge by repeatability and harmonic trend. |
+| 75 kHz square | Boundary case; expect `hmax` near `5`, and judge mainly by repeatability. |
+| 80 kHz square | Expected `valid=partial` or unstable boundary behavior; complete THD should not be claimed. |
 
 Each started measurement should print one `estimate` line, four `measure` lines,
 and one `final` line.
@@ -151,7 +152,7 @@ THD(2..5 only) ~= sqrt((1/9)^2 + (1/25)^2) = 11.81%
 - For a 100 kHz fundamental, the 5th harmonic is 500 kHz. Phase 3 can exercise
   the adaptive flow, but meeting the full 100 kHz THD target still requires
   hardware and sampling validation.
-- At the 700 kS/s research setting, 70 kHz is already a boundary case for full
+- At the 750 kS/s research setting, 75 kHz is the theoretical boundary for full
   2nd to 5th harmonic THD. Results above that frequency must be treated as
   partial unless a different sampling architecture is introduced.
 - Do not commit Phase 3 until the build and board behavior above are verified.
