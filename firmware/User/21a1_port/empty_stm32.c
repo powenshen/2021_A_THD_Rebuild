@@ -4,13 +4,15 @@
 #define A21_ESTIMATE_SAMPLE_RATE_HZ (750000.0f)
 #define A21_MIN_SAMPLE_RATE_HZ (64000.0f)
 #define A21_MAX_SAMPLE_RATE_HZ (750000.0f)
+#define A21_ESTIMATE_FRAME_COUNT (7U)
+#define A21_ESTIMATE_MIN_VALID_COUNT (4U)
+#define A21_ESTIMATE_CLUSTER_WIDTH_HZ (40.0f)
 #define A21_MEASURE_FRAME_COUNT (4U)
 #define A21_IDLE_LED_PERIOD_MS (500U)
 #define A21_REQUIRED_HARMONIC_ORDER (5U)
 #define A21_SEQ_ENABLE_THRESHOLD_HZ (70000.0f)
 #define A21_SEQ_PHASE_POINTS (ETS_DEFAULT_PHASE_POINTS)
-#define A21_SEQ_MIN_PHASE_POINTS (64U)
-#define A21_SEQ_MAX_PHASE_POINTS (ETS_MAX_PHASE_POINTS)
+#define A21_SEQ_CAPTURE_POINTS (ETS_MAX_PHASE_POINTS)
 
 typedef enum {
   A21_STATE_IDLE = 0,
@@ -30,7 +32,11 @@ static volatile bool s_adc_done;
 static volatile bool s_start_requested;
 static uint8_t s_uart_rx_byte;
 static uint32_t s_frame_count;
+static uint32_t s_estimate_count;
 static uint32_t s_seq_sample_count;
+static float32_t s_estimate_hz[A21_ESTIMATE_FRAME_COUNT];
+static float32_t s_seq_fundamental_hz;
+static float32_t s_seq_phase_step_cycles;
 static uint32_t s_idle_led_tick_ms;
 static A21_State s_state;
 
@@ -53,6 +59,68 @@ static float32_t clamp_f32(float32_t value, float32_t min_value, float32_t max_v
   return value;
 }
 
+static float32_t get_median_f32(float32_t *values, uint32_t count)
+{
+  for (uint32_t i = 1U; i < count; ++i) {
+    float32_t value = values[i];
+    uint32_t j = i;
+
+    while ((j > 0U) && (values[j - 1U] > value)) {
+      values[j] = values[j - 1U];
+      --j;
+    }
+    values[j] = value;
+  }
+
+  return values[count / 2U];
+}
+
+static bool get_filtered_estimate_hz(float32_t *estimate_hz)
+{
+  float32_t sorted[A21_ESTIMATE_FRAME_COUNT];
+  uint32_t best_start = 0U;
+  uint32_t best_count = 0U;
+  float32_t best_width = 1000000000.0f;
+
+  if (estimate_hz == NULL) {
+    return false;
+  }
+
+  for (uint32_t i = 0U; i < A21_ESTIMATE_FRAME_COUNT; ++i) {
+    sorted[i] = s_estimate_hz[i];
+  }
+  (void)get_median_f32(sorted, A21_ESTIMATE_FRAME_COUNT);
+
+  for (uint32_t start = 0U; start < A21_ESTIMATE_FRAME_COUNT; ++start) {
+    uint32_t end = start;
+
+    while ((end + 1U) < A21_ESTIMATE_FRAME_COUNT) {
+      if ((sorted[end + 1U] - sorted[start]) > A21_ESTIMATE_CLUSTER_WIDTH_HZ) {
+        break;
+      }
+      ++end;
+    }
+
+    if (((end - start + 1U) > best_count) ||
+        (((end - start + 1U) == best_count) &&
+         ((sorted[end] - sorted[start]) < best_width))) {
+      best_start = start;
+      best_count = end - start + 1U;
+      best_width = sorted[end] - sorted[start];
+    }
+  }
+
+  if (best_count < A21_ESTIMATE_MIN_VALID_COUNT) {
+    return false;
+  }
+
+  for (uint32_t i = 0U; i < best_count; ++i) {
+    sorted[i] = sorted[best_start + i];
+  }
+  *estimate_hz = get_median_f32(sorted, best_count);
+  return true;
+}
+
 static uint32_t get_measurable_harmonic_order(float32_t fundamental_hz, float32_t sample_rate_hz)
 {
   float32_t nyquist_hz;
@@ -69,32 +137,6 @@ static float32_t get_sequential_sample_rate(float32_t fundamental_hz)
 {
   return fundamental_hz /
          (1.0f + (1.0f / (float32_t)A21_SEQ_PHASE_POINTS));
-}
-
-static uint32_t get_sequential_sample_count(float32_t fundamental_hz, float32_t actual_sample_rate_hz)
-{
-  float32_t phase_step;
-  float32_t fractional_step;
-  uint32_t sample_count;
-
-  if ((fundamental_hz <= 0.0f) || (actual_sample_rate_hz <= 0.0f)) {
-    return A21_SEQ_PHASE_POINTS;
-  }
-
-  phase_step = fundamental_hz / actual_sample_rate_hz;
-  fractional_step = phase_step - floorf(phase_step);
-  if (fractional_step <= 0.0f) {
-    return A21_SEQ_PHASE_POINTS;
-  }
-
-  sample_count = (uint32_t)((1.0f / fractional_step) + 0.5f);
-  if (sample_count < A21_SEQ_MIN_PHASE_POINTS) {
-    sample_count = A21_SEQ_MIN_PHASE_POINTS;
-  } else if (sample_count > A21_SEQ_MAX_PHASE_POINTS) {
-    sample_count = A21_SEQ_MAX_PHASE_POINTS;
-  }
-
-  return sample_count;
 }
 
 static void A21_LogMeasurement(const char *prefix)
@@ -144,7 +186,7 @@ static void A21_LogMeasurement(const char *prefix)
 static void A21_LogSeqResult(const EtsThdResult *result)
 {
   char line[256];
-  uint32_t freq_x100 = scale_u32(thd_calc_get_fundamental_hz(), 100.0f);
+  uint32_t freq_x100 = scale_u32(s_seq_fundamental_hz, 100.0f);
   uint32_t fs_x100 = scale_u32(port_timer_get_sample_rate(), 100.0f);
   uint32_t amp_x1000 = scale_u32(result->fundamental_magnitude, 1000.0f);
   uint32_t thd_percent_x100 = scale_u32(result->thd, 10000.0f);
@@ -200,7 +242,10 @@ static void A21_StartMeasurement(void)
   THD = 0.0f;
   TIMER_val = 30.0f;
   s_frame_count = 0U;
-  s_seq_sample_count = A21_SEQ_PHASE_POINTS;
+  s_estimate_count = 0U;
+  s_seq_sample_count = A21_SEQ_CAPTURE_POINTS;
+  s_seq_fundamental_hz = 0.0f;
+  s_seq_phase_step_cycles = 0.0f;
   s_state = A21_STATE_ESTIMATE_FREQ;
 
   (void)port_timer_set_sample_rate(A21_ESTIMATE_SAMPLE_RATE_HZ);
@@ -233,6 +278,24 @@ static void A21_HandleEstimateFrame(void)
     return;
   }
 
+  if (s_estimate_count < A21_ESTIMATE_FRAME_COUNT) {
+    s_estimate_hz[s_estimate_count] = fundamental_hz;
+    ++s_estimate_count;
+  }
+
+  if (s_estimate_count < A21_ESTIMATE_FRAME_COUNT) {
+    A21_StartCapture();
+    return;
+  }
+
+  if (!get_filtered_estimate_hz(&fundamental_hz)) {
+    s_estimate_count = 0U;
+    port_log("[21a1] estimate unstable retry\r\n");
+    A21_StartCapture();
+    return;
+  }
+  s_seq_fundamental_hz = fundamental_hz;
+
   if (fundamental_hz > A21_SEQ_ENABLE_THRESHOLD_HZ) {
     target_sample_rate_hz = get_sequential_sample_rate(fundamental_hz);
     if (port_timer_set_sample_rate(target_sample_rate_hz) != HAL_OK) {
@@ -242,8 +305,8 @@ static void A21_HandleEstimateFrame(void)
     }
 
     thd_calc_set_sample_rate(port_timer_get_sample_rate());
-    s_seq_sample_count = get_sequential_sample_count(fundamental_hz,
-                                                     port_timer_get_sample_rate());
+    s_seq_sample_count = A21_SEQ_CAPTURE_POINTS;
+    s_seq_phase_step_cycles = fundamental_hz / port_timer_get_sample_rate();
     sample_rate_flag = false;
     s_state = A21_STATE_SEQ_FRAME;
     port_log("[21a1] seq capture\r\n");
@@ -302,7 +365,10 @@ static void A21_HandleSeqFrame(void)
   EtsThdResult result;
 
   ++s_frame_count;
-  if (!ets_calc_u16_period_thd(gADCSamples, s_seq_sample_count, &result)) {
+  if (!ets_calc_u16_phase_thd(gADCSamples,
+                              s_seq_sample_count,
+                              s_seq_phase_step_cycles,
+                              &result)) {
     s_state = A21_STATE_IDLE;
     port_log("[21a1] seq calculation failed\r\n");
     return;
@@ -332,7 +398,10 @@ void A21_Init(const Stm32PortConfig *config)
   s_adc_done = false;
   s_start_requested = false;
   s_frame_count = 0U;
-  s_seq_sample_count = A21_SEQ_PHASE_POINTS;
+  s_estimate_count = 0U;
+  s_seq_sample_count = A21_SEQ_CAPTURE_POINTS;
+  s_seq_fundamental_hz = 0.0f;
+  s_seq_phase_step_cycles = 0.0f;
   s_idle_led_tick_ms = HAL_GetTick();
   s_state = A21_STATE_IDLE;
 

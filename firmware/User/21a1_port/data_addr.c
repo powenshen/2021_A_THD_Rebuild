@@ -14,6 +14,11 @@ static float32_t gFFTInput[ADC_SAMPLE_SIZE * 2U];
 static float32_t gFFTOutput[ADC_SAMPLE_SIZE];
 
 #define THD_MAIN_LOBE_HALF_WIDTH (1U)
+#define THD_CROSSING_FREQ_MIN_HZ (60000.0f)
+#define THD_MIN_CROSSING_COUNT (8U)
+#define THD_MAX_CROSSING_INTERVALS (384U)
+#define THD_CROSSING_MAX_DIFF_HZ (35.0f)
+#define THD_CROSSING_MAX_DIFF_RATIO (0.00035f)
 
 static void clear_result(void)
 {
@@ -117,6 +122,93 @@ static float32_t get_interpolated_peak_bin(uint16_t center_bin)
   return (float32_t)center_bin + delta;
 }
 
+static float32_t get_rising_crossing_frequency(float32_t coarse_hz, int32_t midpoint)
+{
+  float32_t previous_crossing = -1000000.0f;
+  float32_t intervals[THD_MAX_CROSSING_INTERVALS];
+  float32_t min_gap_samples;
+  uint32_t crossing_count = 0U;
+  uint32_t interval_count = 0U;
+  int32_t prev_value;
+
+  if ((coarse_hz <= 0.0f) || (sample_rate_hz <= 0.0f)) {
+    return 0.0f;
+  }
+
+  min_gap_samples = sample_rate_hz / (coarse_hz * 2.0f);
+  if (min_gap_samples < 2.0f) {
+    min_gap_samples = 2.0f;
+  }
+
+  prev_value = (int32_t)gADCSamples[0] - midpoint;
+  for (uint32_t i = 1U; i < ADC_SAMPLE_SIZE; ++i) {
+    int32_t current_value = (int32_t)gADCSamples[i] - midpoint;
+
+    if ((prev_value < 0) && (current_value >= 0)) {
+      float32_t crossing;
+      float32_t denominator = (float32_t)(current_value - prev_value);
+
+      if (fabsf(denominator) < 1.0e-6f) {
+        crossing = (float32_t)i;
+      } else {
+        crossing = ((float32_t)(i - 1U)) +
+                   ((float32_t)(-prev_value) / denominator);
+      }
+
+      if ((crossing - previous_crossing) >= min_gap_samples) {
+        if ((crossing_count > 0U) && (interval_count < THD_MAX_CROSSING_INTERVALS)) {
+          intervals[interval_count] = crossing - previous_crossing;
+          ++interval_count;
+        }
+        previous_crossing = crossing;
+        ++crossing_count;
+      }
+    }
+
+    prev_value = current_value;
+  }
+
+  if ((crossing_count < THD_MIN_CROSSING_COUNT) || (interval_count == 0U)) {
+    return 0.0f;
+  }
+
+  for (uint32_t i = 1U; i < interval_count; ++i) {
+    float32_t value = intervals[i];
+    uint32_t j = i;
+
+    while ((j > 0U) && (intervals[j - 1U] > value)) {
+      intervals[j] = intervals[j - 1U];
+      --j;
+    }
+    intervals[j] = value;
+  }
+
+  if (interval_count & 1U) {
+    return sample_rate_hz / intervals[interval_count / 2U];
+  }
+
+  return (2.0f * sample_rate_hz) /
+         (intervals[(interval_count / 2U) - 1U] + intervals[interval_count / 2U]);
+}
+
+static bool is_plausible_frequency(float32_t candidate_hz, float32_t reference_hz)
+{
+  float32_t max_diff_hz;
+  float32_t diff_hz;
+
+  if ((candidate_hz <= 0.0f) || (reference_hz <= 0.0f)) {
+    return false;
+  }
+
+  max_diff_hz = reference_hz * THD_CROSSING_MAX_DIFF_RATIO;
+  if (max_diff_hz < THD_CROSSING_MAX_DIFF_HZ) {
+    max_diff_hz = THD_CROSSING_MAX_DIFF_HZ;
+  }
+
+  diff_hz = fabsf(candidate_hz - reference_hz);
+  return diff_hz <= max_diff_hz;
+}
+
 void thd_calc_set_sample_rate(float32_t value_hz)
 {
   if (value_hz > 0.0f) {
@@ -159,6 +251,13 @@ void fft(void)
 
   fundamental_hz = (get_interpolated_peak_bin(gFFTFreqIndex[0]) * sample_rate_hz) /
                    (float32_t)ADC_SAMPLE_SIZE;
+  if (fundamental_hz >= THD_CROSSING_FREQ_MIN_HZ) {
+    float32_t crossing_hz = get_rising_crossing_frequency(fundamental_hz, ave);
+
+    if (is_plausible_frequency(crossing_hz, fundamental_hz)) {
+      fundamental_hz = crossing_hz;
+    }
+  }
 
   if (sample_rate_flag == 0U) {
     for (uint32_t i = 0; i < 4U; ++i) {
