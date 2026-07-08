@@ -7,11 +7,14 @@
 #define A21_MEASURE_FRAME_COUNT (4U)
 #define A21_IDLE_LED_PERIOD_MS (500U)
 #define A21_REQUIRED_HARMONIC_ORDER (5U)
+#define A21_ETS_ENABLE_THRESHOLD_HZ (70000.0f)
+#define A21_ETS_SAMPLE_RATE_HZ (742268.0f)
 
 typedef enum {
   A21_STATE_IDLE = 0,
   A21_STATE_ESTIMATE_FREQ,
   A21_STATE_MEASURE_FRAMES,
+  A21_STATE_ETS_FRAME,
 } A21_State;
 
 uint16_t gADCSamples[ADC_SAMPLE_SIZE];
@@ -103,6 +106,36 @@ static void A21_LogMeasurement(const char *prefix)
   port_log(line);
 }
 
+static void A21_LogEtsResult(const EtsThdResult *result)
+{
+  char line[224];
+  uint32_t freq_x100 = scale_u32(thd_calc_get_fundamental_hz(), 100.0f);
+  uint32_t fs_x100 = scale_u32(port_timer_get_sample_rate(), 100.0f);
+  uint32_t amp_x1000 = scale_u32(result->fundamental_magnitude, 1000.0f);
+  uint32_t thd_percent_x100 = scale_u32(result->thd, 10000.0f);
+  uint32_t h2_x1000 = scale_u32(result->normalized_harmonic[0], 1000.0f);
+  uint32_t h3_x1000 = scale_u32(result->normalized_harmonic[1], 1000.0f);
+  uint32_t h4_x1000 = scale_u32(result->normalized_harmonic[2], 1000.0f);
+  uint32_t h5_x1000 = scale_u32(result->normalized_harmonic[3], 1000.0f);
+
+  (void)snprintf(line, sizeof(line),
+                 "[21a1] ets-final frame=%lu f=%lu.%02luHz fs=%lu.%02luHz "
+                 "amp=%lu.%03luadc h2=%lu.%03lu h3=%lu.%03lu h4=%lu.%03lu "
+                 "h5=%lu.%03lu THD=%lu.%02lu%% phase=%u valid=ets\r\n",
+                 (unsigned long)s_frame_count,
+                 (unsigned long)(freq_x100 / 100U), (unsigned long)(freq_x100 % 100U),
+                 (unsigned long)(fs_x100 / 100U), (unsigned long)(fs_x100 % 100U),
+                 (unsigned long)(amp_x1000 / 1000U), (unsigned long)(amp_x1000 % 1000U),
+                 (unsigned long)(h2_x1000 / 1000U), (unsigned long)(h2_x1000 % 1000U),
+                 (unsigned long)(h3_x1000 / 1000U), (unsigned long)(h3_x1000 % 1000U),
+                 (unsigned long)(h4_x1000 / 1000U), (unsigned long)(h4_x1000 % 1000U),
+                 (unsigned long)(h5_x1000 / 1000U), (unsigned long)(h5_x1000 % 1000U),
+                 (unsigned long)(thd_percent_x100 / 100U),
+                 (unsigned long)(thd_percent_x100 % 100U),
+                 (unsigned int)ETS_DEFAULT_PHASE_POINTS);
+  port_log(line);
+}
+
 static void A21_StartCapture(void)
 {
   s_adc_done = false;
@@ -156,6 +189,21 @@ static void A21_HandleEstimateFrame(void)
     return;
   }
 
+  if (fundamental_hz > A21_ETS_ENABLE_THRESHOLD_HZ) {
+    if (port_timer_set_sample_rate(A21_ETS_SAMPLE_RATE_HZ) != HAL_OK) {
+      s_state = A21_STATE_IDLE;
+      port_log("[21a1] ets sample rate update failed\r\n");
+      return;
+    }
+
+    thd_calc_set_sample_rate(port_timer_get_sample_rate());
+    sample_rate_flag = false;
+    s_state = A21_STATE_ETS_FRAME;
+    port_log("[21a1] ets capture\r\n");
+    A21_StartCapture();
+    return;
+  }
+
   target_sample_rate_hz = clamp_f32(fundamental_hz * 64.0f,
                                     A21_MIN_SAMPLE_RATE_HZ,
                                     A21_MAX_SAMPLE_RATE_HZ);
@@ -198,6 +246,32 @@ static void A21_HandleMeasureFrame(void)
 
   THD = (THD_LOAD[0] + THD_LOAD[1] + THD_LOAD[2] + THD_LOAD[3]) / 4.0f;
   A21_LogMeasurement("final");
+  port_led_toggle();
+  s_state = A21_STATE_IDLE;
+}
+
+static void A21_HandleEtsFrame(void)
+{
+  EtsThdResult result;
+
+  ++s_frame_count;
+
+  if (!ets_calc_u16_crossing_fold_thd(gADCSamples,
+                                      ADC_SAMPLE_SIZE,
+                                      ETS_DEFAULT_PHASE_POINTS,
+                                      &result)) {
+    port_log("[21a1] ets fold failed\r\n");
+    s_state = A21_STATE_IDLE;
+    return;
+  }
+
+  gFFTmaxValue = result.fundamental_magnitude;
+  for (uint32_t i = 0; i < 4U; ++i) {
+    harmonic_magnitude[i] = result.harmonic_magnitude[i];
+  }
+  THD = result.thd;
+
+  A21_LogEtsResult(&result);
   port_led_toggle();
   s_state = A21_STATE_IDLE;
 }
@@ -260,6 +334,8 @@ void A21_RunForever(void)
       A21_HandleEstimateFrame();
     } else if (s_state == A21_STATE_MEASURE_FRAMES) {
       A21_HandleMeasureFrame();
+    } else if (s_state == A21_STATE_ETS_FRAME) {
+      A21_HandleEtsFrame();
     } else {
       port_adc_stop();
     }
