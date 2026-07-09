@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "ad9851.h"
 #include "mspm0_platform.h"
 #include "thd_algorithm.h"
 #include "thd_output.h"
@@ -12,6 +13,7 @@
 #define MAX_MEASURE_SAMPLE_RATE_HZ (2000000.0f)
 #define POINTS_PER_PERIOD (64.0f)
 #define VALID_FRAME_COUNT (4U)
+#define AD9851_REFCLK_HZ (30000000.0f)   /* 30 MHz crystal on AD9851 module */
 
 typedef enum {
     THD_APP_IDLE = 0,
@@ -95,6 +97,11 @@ static void start_measurement(void)
 {
     clear_accumulator();
     s_state = THD_APP_ESTIMATING;
+
+    /* Enable AD9851 output at a default 1 kHz test tone.
+       User may override via UART 'F' command before pressing 'X'. */
+    ad9851_set_output(1000.0f, AD9851_REFCLK_HZ, 0U, true, false);
+
     mspm0_platform_uart_write_string(MSPM0_PLATFORM_UART_LOG, "[21a1-mspm0] start measurement\r\n");
     start_capture(ESTIMATE_SAMPLE_RATE_HZ);
 }
@@ -103,6 +110,7 @@ void thd_app_init(void)
 {
     thd_algorithm_init();
     mspm0_platform_init();
+    ad9851_init();
     s_state = THD_APP_IDLE;
     s_capture_done = false;
     s_active_sample_rate_hz = mspm0_platform_get_sample_rate();
@@ -157,6 +165,34 @@ void thd_app_on_capture_complete(void)
 
 void thd_app_on_uart_rx(uint8_t byte)
 {
+    /* ── Frequency preset keys (set AD9851, do not start measurement) ── */
+    if (s_state == THD_APP_IDLE) {
+        float preset_hz = 0.0f;
+        switch (byte) {
+            case '1': preset_hz = 100.0f;    break;  /* 100 Hz   */
+            case '2': preset_hz = 1000.0f;   break;  /* 1 kHz    */
+            case '3': preset_hz = 10000.0f;  break;  /* 10 kHz   */
+            case '4': preset_hz = 100000.0f; break;  /* 100 kHz  */
+            case '5': preset_hz = 1000000.0f;break;  /* 1 MHz    */
+            case '0': preset_hz = 0.0f;      break;  /* disable  */
+            default:  break;
+        }
+        if (preset_hz > 0.0f) {
+            ad9851_set_output(preset_hz, AD9851_REFCLK_HZ, 0U, true, false);
+            mspm0_platform_uart_write_string(MSPM0_PLATFORM_UART_LOG,
+                "[21a1-mspm0] AD9851 freq set\r\n");
+            return;
+        }
+        if (byte == '0') {
+            ad9851_power_down(true);
+            ad9851_commit();
+            mspm0_platform_uart_write_string(MSPM0_PLATFORM_UART_LOG,
+                "[21a1-mspm0] AD9851 disabled\r\n");
+            return;
+        }
+    }
+
+    /* ── Measurement trigger ── */
     if ((byte == 88U) || (byte == 'X') || (byte == 'x')) {
         if (s_state == THD_APP_IDLE) {
             start_measurement();
