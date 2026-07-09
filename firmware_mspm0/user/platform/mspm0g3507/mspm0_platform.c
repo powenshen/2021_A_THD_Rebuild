@@ -194,7 +194,7 @@ void UART_1_INST_IRQHandler(void)
 {
     switch (DL_UART_Main_getPendingInterrupt(UART_1_INST)) {
         case DL_UART_MAIN_IIDX_RX:
-            (void) DL_UART_Main_receiveData(UART_1_INST);
+            thd_app_on_uart_rx(DL_UART_Main_receiveData(UART_1_INST));
             break;
         default:
             break;

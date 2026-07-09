@@ -4,6 +4,7 @@
 
 #include "mspm0_platform.h"
 #include "thd_display.h"
+#include "thd_mobile_json.h"
 
 static void write_log(const char *text)
 {
@@ -60,4 +61,5 @@ void thd_output_final(float sample_rate_hz, const thd_algorithm_result_t *averag
              average->thd_ratio * 100.0f);
     write_log(line);
     thd_display_result(average);
+    thd_mobile_json_send_result(average);
 }

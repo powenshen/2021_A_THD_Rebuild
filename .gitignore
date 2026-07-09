@@ -9,3 +9,6 @@ firmware_mspm0/ti_project/ticlang/*.map
 __pycache__/
 *.pyc
 *.pyc.*
+firmware_esp32s3/**/.pio/
+firmware_esp32s3/**/build/
+.arduino_build/
