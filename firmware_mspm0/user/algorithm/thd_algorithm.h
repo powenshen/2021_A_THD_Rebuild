@@ -15,6 +15,7 @@ typedef struct {
 typedef struct {
     float fundamental_hz;
     uint16_t fundamental_bin;
+    float fundamental_bin_fraction;
     float fundamental_amp;
     uint16_t raw_min;
     uint16_t raw_max;

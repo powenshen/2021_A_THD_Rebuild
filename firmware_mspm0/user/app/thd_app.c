@@ -7,9 +7,9 @@
 #include "thd_algorithm.h"
 #include "thd_output.h"
 
-#define ESTIMATE_SAMPLE_RATE_HZ (200000.0f)
+#define ESTIMATE_SAMPLE_RATE_HZ (500000.0f)
 #define MIN_MEASURE_SAMPLE_RATE_HZ (64000.0f)
-#define MAX_MEASURE_SAMPLE_RATE_HZ (1000000.0f)
+#define MAX_MEASURE_SAMPLE_RATE_HZ (2000000.0f)
 #define POINTS_PER_PERIOD (64.0f)
 #define VALID_FRAME_COUNT (4U)
 
@@ -52,6 +52,7 @@ static void add_result(const thd_algorithm_result_t *result)
     s_accumulated.fundamental_amp += result->fundamental_amp;
     s_accumulated.thd_ratio += result->thd_ratio;
     s_accumulated.fundamental_bin = result->fundamental_bin;
+    s_accumulated.fundamental_bin_fraction += result->fundamental_bin_fraction;
     s_accumulated.raw_min += result->raw_min;
     s_accumulated.raw_max += result->raw_max;
     s_accumulated.raw_mean += result->raw_mean;
@@ -72,6 +73,7 @@ static void average_result(void)
     s_accumulated.fundamental_hz *= scale;
     s_accumulated.fundamental_amp *= scale;
     s_accumulated.thd_ratio *= scale;
+    s_accumulated.fundamental_bin_fraction *= scale;
     s_accumulated.raw_min = (uint16_t) ((float) s_accumulated.raw_min * scale);
     s_accumulated.raw_max = (uint16_t) ((float) s_accumulated.raw_max * scale);
     s_accumulated.raw_mean *= scale;

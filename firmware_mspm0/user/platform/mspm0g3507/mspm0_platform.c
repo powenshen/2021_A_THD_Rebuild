@@ -50,8 +50,8 @@ float mspm0_platform_set_sample_rate(float sample_rate_hz)
         sample_rate_hz = 1000.0f;
     }
 
-    if (sample_rate_hz > 1000000.0f) {
-        sample_rate_hz = 1000000.0f;
+    if (sample_rate_hz > 2000000.0f) {
+        sample_rate_hz = 2000000.0f;
     }
 
     uint32_t load = (uint32_t) (((float) CPUCLK_FREQ / sample_rate_hz) + 0.5f);

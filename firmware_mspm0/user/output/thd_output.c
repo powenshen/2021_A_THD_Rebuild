@@ -16,17 +16,18 @@ void thd_output_ready(void)
 
 void thd_output_estimate(uint8_t frame, float sample_rate_hz, const thd_algorithm_result_t *result)
 {
-    char line[160];
+    char line[192];
     if (result == 0) {
         return;
     }
 
     snprintf(line, sizeof(line),
-             "[21a1-mspm0] estimate frame=%u f=%.2fHz fs=%.2fHz bin=%u amp=%.3fadc raw_min=%u raw_max=%u raw_mean=%.1f\r\n",
+             "[21a1-mspm0] estimate frame=%u f=%.2fHz fs=%.2fHz bin=%u binf=%.3f amp=%.3fadc raw_min=%u raw_max=%u raw_mean=%.1f\r\n",
              frame,
              result->fundamental_hz,
              sample_rate_hz,
              result->fundamental_bin,
+             result->fundamental_bin_fraction,
              result->fundamental_amp,
              result->raw_min,
              result->raw_max,
@@ -42,9 +43,10 @@ void thd_output_final(float sample_rate_hz, const thd_algorithm_result_t *averag
     }
 
     snprintf(line, sizeof(line),
-             "[21a1-mspm0] final f=%.2fHz fs=%.2fHz amp=%.3fadc raw_min=%u raw_max=%u raw_mean=%.1f h2=%.3f h3=%.3f h4=%.3f h5=%.3f THD=%.2f%%\r\n",
+             "[21a1-mspm0] final f=%.2fHz fs=%.2fHz binf=%.3f amp=%.3fadc raw_min=%u raw_max=%u raw_mean=%.1f h2=%.3f h3=%.3f h4=%.3f h5=%.3f THD=%.2f%%\r\n",
              average->fundamental_hz,
              sample_rate_hz,
+             average->fundamental_bin_fraction,
              average->fundamental_amp,
              average->raw_min,
              average->raw_max,
