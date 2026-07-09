@@ -1,3 +1,8 @@
 firmware/cubemx_project_baseline/build/
 firmware/cubemx_project_baseline/build_phase*.log
 .ti_appdata/
+firmware_mspm0/ti_project/.codex/
+firmware_mspm0/ti_project/.theia/
+firmware_mspm0/ti_project/ticlang/*.obj
+firmware_mspm0/ti_project/ticlang/*.out
+firmware_mspm0/ti_project/ticlang/*.map

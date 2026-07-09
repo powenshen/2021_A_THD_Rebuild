@@ -2,7 +2,7 @@
 
 MSPM0G3507 重构工程入口。
 
-当前目录只保存第一阶段骨架，不包含可编译 TI 工程。后续应从 TI MSPM0 SDK 示例或 SysConfig 工程开始，逐步接入 `user/` 下的应用、算法、平台和输出模块。
+当前目录保存 MSPM0G3507 重构骨架和第一版 TI 工程候选。SysConfig 当前按 `references/21A-1` 引脚编订；若目标板接线不同，后续只改 SysConfig 和板级文档。
 
 ## 目录约定
 
@@ -34,4 +34,10 @@ tests/offline/
 
 ## 当前阶段
 
-Phase 0：只建立骨架和文档，不迁移 STM32 固件代码，不生成 TI 工程。
+Phase 1 candidate：迁移 `references/21A-1` 核心测量流程和算法，按 reference 引脚编订 SysConfig，生成 TI 配置文件并建立 `ticlang` 工程骨架；不迁移 STM32 固件代码。
+
+相关文档：
+
+- `docs/mspm0g3507_21a1_migration.md`
+- `docs/mspm0g3507_sysconfig_guide.md`
+- `ti_project/syscfg/board_pin_template.md`
