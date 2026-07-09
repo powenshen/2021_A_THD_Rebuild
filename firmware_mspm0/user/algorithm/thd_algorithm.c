@@ -11,17 +11,10 @@
 static float32_t s_fft_input[THD_SAMPLE_SIZE * 2U];
 static float32_t s_fft_output[THD_SAMPLE_SIZE];
 
+static const float32_t HANNING_COHERENT_GAIN_SUM = 1023.5f;
+
 void thd_algorithm_init(void)
 {
-}
-
-static uint32_t clamp_bin_window_start(uint32_t center, uint32_t radius)
-{
-    if (center <= radius) {
-        return 1U;
-    }
-
-    return center - radius;
 }
 
 static float32_t positive_or_floor(float32_t value)
@@ -62,6 +55,33 @@ static float32_t interpolate_peak_bin(uint32_t index, uint32_t limit, float32_t 
     }
 
     return (float32_t) index + delta;
+}
+
+static float32_t dft_amplitude_at_bin(const uint16_t *samples,
+                                      float32_t average,
+                                      float32_t bin_position)
+{
+    float32_t real = 0.0f;
+    float32_t imag = 0.0f;
+    const float32_t delta = (2.0f * 3.14159265358979323846f * bin_position) /
+                            (float32_t) THD_SAMPLE_SIZE;
+    const float32_t step_cos = cosf(delta);
+    const float32_t step_sin = sinf(delta);
+    float32_t phase_cos = 1.0f;
+    float32_t phase_sin = 0.0f;
+
+    for (uint32_t i = 0; i < THD_SAMPLE_SIZE; i++) {
+        const float32_t sample = ((float32_t) samples[i] - average) * hanning_2048[i];
+        real += sample * phase_cos;
+        imag -= sample * phase_sin;
+
+        const float32_t next_cos = (phase_cos * step_cos) - (phase_sin * step_sin);
+        const float32_t next_sin = (phase_sin * step_cos) + (phase_cos * step_sin);
+        phase_cos = next_cos;
+        phase_sin = next_sin;
+    }
+
+    return (2.0f * sqrtf((real * real) + (imag * imag))) / HANNING_COHERENT_GAIN_SUM;
 }
 
 void thd_algorithm_analyze(const uint16_t *samples,
@@ -118,10 +138,10 @@ void thd_algorithm_analyze(const uint16_t *samples,
 
     result->fundamental_bin = (uint16_t) max_index;
     result->fundamental_bin_fraction = fundamental_bin_fraction;
-    result->fundamental_amp = max_value;
+    result->fundamental_amp = dft_amplitude_at_bin(samples, average, fundamental_bin_fraction);
     result->fundamental_hz = (fundamental_bin_fraction * config->sample_rate_hz) /
                              (float32_t) THD_SAMPLE_SIZE;
-    result->valid = (max_index > 0U) && (max_value > 0.0f);
+    result->valid = (max_index > 0U) && (result->fundamental_amp > 0.0f);
 
     if ((!result->valid) || (!config->harmonic_search_enabled)) {
         return;
@@ -131,30 +151,19 @@ void thd_algorithm_analyze(const uint16_t *samples,
     for (uint32_t h = 0; h < THD_HARMONIC_COUNT; h++) {
         const uint32_t harmonic_order = h + 2U;
         const float32_t harmonic_center = fundamental_bin_fraction * (float32_t) harmonic_order;
-        const uint32_t center = (uint32_t) (harmonic_center + 0.5f);
 
-        if ((center <= 1U) || ((center + 1U) >= positive_limit)) {
+        if ((harmonic_center <= 1.0f) || (harmonic_center >= ((float32_t) positive_limit - 1.0f))) {
             result->harmonic_amp[h] = 0.0f;
             result->harmonic_ratio[h] = 0.0f;
             continue;
         }
 
-        uint32_t start = clamp_bin_window_start(center, 10U);
-        uint32_t length = 21U;
-        if ((start + length) > (THD_SAMPLE_SIZE / 2U)) {
-            length = (THD_SAMPLE_SIZE / 2U) - start;
-        }
-
-        float32_t harmonic_amp = 0.0f;
-        uint32_t local_index = 0;
-        arm_max_f32(&s_fft_output[start], length, &harmonic_amp, &local_index);
-        const uint32_t peak_index = start + local_index;
-        (void) interpolate_peak_bin(peak_index, positive_limit, &harmonic_amp);
+        const float32_t harmonic_amp = dft_amplitude_at_bin(samples, average, harmonic_center);
 
         result->harmonic_amp[h] = harmonic_amp;
-        result->harmonic_ratio[h] = harmonic_amp / max_value;
+        result->harmonic_ratio[h] = harmonic_amp / result->fundamental_amp;
         harmonic_square_sum += harmonic_amp * harmonic_amp;
     }
 
-    result->thd_ratio = sqrtf(harmonic_square_sum) / max_value;
+    result->thd_ratio = sqrtf(harmonic_square_sum) / result->fundamental_amp;
 }

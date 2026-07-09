@@ -24,6 +24,7 @@ def load_hanning():
 
 
 WINDOW = load_hanning()
+WINDOW_GAIN = float(np.sum(WINDOW))
 
 
 def firmware_sample_rate_old(freq_hz):
@@ -74,7 +75,14 @@ def interpolate_peak(spec, index, limit):
     return float(index) + delta, amp
 
 
-def analyze(samples, sample_rate_hz, interpolated):
+def dft_amplitude(windowed_samples, bin_position):
+    n = np.arange(N, dtype=float)
+    angle = -2.0 * np.pi * bin_position * n / N
+    value = np.sum(windowed_samples * (np.cos(angle) + 1j * np.sin(angle)))
+    return 2.0 * abs(value) / WINDOW_GAIN
+
+
+def analyze(samples, sample_rate_hz, mode):
     x = samples.astype(float)
     y = (x - x.mean()) * WINDOW
     spec = np.abs(np.fft.fft(y))
@@ -83,23 +91,36 @@ def analyze(samples, sample_rate_hz, interpolated):
     half = N // 2
     peak = int(np.argmax(spec[1:half]) + 1)
 
-    if interpolated:
+    if mode in ("interp", "dft"):
         fundamental_bin, fundamental_amp = interpolate_peak(spec, peak, half)
     else:
         fundamental_bin = float(peak)
         fundamental_amp = float(spec[peak])
 
+    if mode == "dft":
+        fundamental_amp = dft_amplitude(y, fundamental_bin)
+
     ratios = []
     harmonic_square_sum = 0.0
     for order in range(2, 6):
-        center = int(round(fundamental_bin * order)) if interpolated else peak * order
+        if mode == "dft":
+            harmonic_bin = fundamental_bin * order
+            if harmonic_bin <= 1.0 or harmonic_bin >= (half - 1):
+                amp = 0.0
+            else:
+                amp = dft_amplitude(y, harmonic_bin)
+            ratios.append(amp / fundamental_amp if fundamental_amp > 0.0 else 0.0)
+            harmonic_square_sum += amp * amp
+            continue
+
+        center = int(round(fundamental_bin * order)) if mode == "interp" else peak * order
         if center <= 1 or center + 1 >= half:
             amp = 0.0
         else:
             start = max(1, center - 10)
             stop = min(half, center + 11)
             local = int(np.argmax(spec[start:stop]) + start)
-            if interpolated:
+            if mode == "interp":
                 _, amp = interpolate_peak(spec, local, half)
             else:
                 amp = float(spec[local])
@@ -110,9 +131,9 @@ def analyze(samples, sample_rate_hz, interpolated):
     return fundamental_bin * sample_rate_hz / N, ratios, thd
 
 
-def summarize(name, generator, theory_thd, freq_hz, sample_rate_hz, interpolated):
+def summarize(name, generator, theory_thd, freq_hz, sample_rate_hz, mode):
     rows = [
-        analyze(generator(freq_hz, sample_rate_hz, phase), sample_rate_hz, interpolated)
+        analyze(generator(freq_hz, sample_rate_hz, phase), sample_rate_hz, mode)
         for phase in np.linspace(0.0, 1.0, 37, endpoint=False)
     ]
     thds = [row[2] for row in rows]
@@ -122,7 +143,7 @@ def summarize(name, generator, theory_thd, freq_hz, sample_rate_hz, interpolated
         "wave": name,
         "freq": freq_hz,
         "fs": sample_rate_hz,
-        "mode": "interp" if interpolated else "peak",
+        "mode": mode,
         "thd_mean": float(np.mean(thds)),
         "thd_min": float(np.min(thds)),
         "thd_max": float(np.max(thds)),
@@ -140,17 +161,19 @@ def main():
     ]
     freqs = [1000, 10000, 20000, 50000, 80000, 100000]
 
-    print("wave,freq,fs_old,old_peak_thd,fs_new,new_interp_thd,new_err,h3,h5")
+    print("wave,freq,fs_old,old_peak_thd,fs_new,interp_thd,interp_err,dft_thd,dft_err,dft_h3,dft_h5")
     for wave, generator, theory in cases:
         for freq in freqs:
             old_fs = firmware_sample_rate_old(freq)
             new_fs = firmware_sample_rate_new(freq)
-            old = summarize(wave, generator, theory, freq, old_fs, False)
-            new = summarize(wave, generator, theory, freq, new_fs, True)
+            old = summarize(wave, generator, theory, freq, old_fs, "peak")
+            new = summarize(wave, generator, theory, freq, new_fs, "interp")
+            dft = summarize(wave, generator, theory, freq, new_fs, "dft")
             print(
                 f"{wave},{freq},{old_fs:.2f},{old['thd_mean']:.2f},"
                 f"{new_fs:.2f},{new['thd_mean']:.2f},{new['thd_err']:+.2f},"
-                f"{new['h3_mean']:.3f},{new['h5_mean']:.3f}"
+                f"{dft['thd_mean']:.2f},{dft['thd_err']:+.2f},"
+                f"{dft['h3_mean']:.3f},{dft['h5_mean']:.3f}"
             )
 
 

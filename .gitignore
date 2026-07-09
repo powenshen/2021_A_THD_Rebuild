@@ -6,3 +6,6 @@ firmware_mspm0/ti_project/.theia/
 firmware_mspm0/ti_project/ticlang/*.obj
 firmware_mspm0/ti_project/ticlang/*.out
 firmware_mspm0/ti_project/ticlang/*.map
+__pycache__/
+*.pyc
+*.pyc.*
