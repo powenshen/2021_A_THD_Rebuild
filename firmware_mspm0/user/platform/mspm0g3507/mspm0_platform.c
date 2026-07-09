@@ -2,11 +2,29 @@
 
 #include "ti/driverlib/dl_adc12.h"
 #include "ti/driverlib/dl_dma.h"
+#include "ti/driverlib/dl_i2c.h"
 #include "ti/driverlib/dl_timera.h"
 #include "ti/driverlib/dl_uart_main.h"
 #include "ti_msp_dl_config.h"
 
 static float s_sample_rate_hz = 200000.0f;
+
+#define I2C_WAIT_LIMIT (200000U)
+
+static bool wait_i2c_idle(void)
+{
+#ifdef I2C_INST
+    uint32_t guard = I2C_WAIT_LIMIT;
+    while ((DL_I2C_getControllerStatus(I2C_INST) & DL_I2C_CONTROLLER_STATUS_IDLE) == 0U) {
+        if (guard-- == 0U) {
+            return false;
+        }
+    }
+    return true;
+#else
+    return false;
+#endif
+}
 
 void mspm0_platform_init(void)
 {
@@ -95,6 +113,57 @@ void mspm0_platform_uart_write_string(mspm0_platform_uart_t uart, const char *te
         mspm0_platform_uart_write(uart, (const uint8_t *) p, 1U);
         p++;
     }
+}
+
+bool mspm0_platform_i2c_write(uint8_t address_7bit, const uint8_t *data, size_t len)
+{
+#ifdef I2C_INST
+    if ((data == 0) || (len == 0U) || (len > 0x0FFFU)) {
+        return false;
+    }
+
+    if (!wait_i2c_idle()) {
+        return false;
+    }
+
+    DL_I2C_flushControllerTXFIFO(I2C_INST);
+
+    size_t sent = DL_I2C_fillControllerTXFIFO(I2C_INST, data, (uint16_t) len);
+    DL_I2C_startControllerTransfer(I2C_INST, address_7bit, DL_I2C_CONTROLLER_DIRECTION_TX,
+                                   (uint16_t) len);
+
+    uint32_t guard = I2C_WAIT_LIMIT;
+    while (sent < len) {
+        if ((DL_I2C_getControllerStatus(I2C_INST) & DL_I2C_CONTROLLER_STATUS_ERROR) != 0U) {
+            return false;
+        }
+
+        if (!DL_I2C_isControllerTXFIFOFull(I2C_INST)) {
+            DL_I2C_transmitControllerData(I2C_INST, data[sent]);
+            sent++;
+            guard = I2C_WAIT_LIMIT;
+        } else if (guard-- == 0U) {
+            return false;
+        }
+    }
+
+    guard = I2C_WAIT_LIMIT;
+    while ((DL_I2C_getControllerStatus(I2C_INST) & DL_I2C_CONTROLLER_STATUS_BUSY) != 0U) {
+        if ((DL_I2C_getControllerStatus(I2C_INST) & DL_I2C_CONTROLLER_STATUS_ERROR) != 0U) {
+            return false;
+        }
+        if (guard-- == 0U) {
+            return false;
+        }
+    }
+
+    return (DL_I2C_getControllerStatus(I2C_INST) & DL_I2C_CONTROLLER_STATUS_ERROR) == 0U;
+#else
+    (void) address_7bit;
+    (void) data;
+    (void) len;
+    return false;
+#endif
 }
 
 void ADC12_0_INST_IRQHandler(void)

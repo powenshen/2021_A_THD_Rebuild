@@ -19,9 +19,9 @@ float mspm0_platform_set_sample_rate(float sample_rate_hz);
 float mspm0_platform_get_sample_rate(void);
 void mspm0_platform_uart_write(mspm0_platform_uart_t uart, const uint8_t *data, size_t len);
 void mspm0_platform_uart_write_string(mspm0_platform_uart_t uart, const char *text);
+bool mspm0_platform_i2c_write(uint8_t address_7bit, const uint8_t *data, size_t len);
 
 void thd_app_on_capture_complete(void);
 void thd_app_on_uart_rx(uint8_t byte);
 
 #endif
-

@@ -3,6 +3,7 @@
 #include <stdio.h>
 
 #include "mspm0_platform.h"
+#include "thd_display.h"
 
 static void write_log(const char *text)
 {
@@ -12,6 +13,7 @@ static void write_log(const char *text)
 void thd_output_ready(void)
 {
     write_log("[21a1-mspm0] ready, send X to start\r\n");
+    thd_display_ready();
 }
 
 void thd_output_estimate(uint8_t frame, float sample_rate_hz, const thd_algorithm_result_t *result)
@@ -57,4 +59,5 @@ void thd_output_final(float sample_rate_hz, const thd_algorithm_result_t *averag
              average->harmonic_ratio[3],
              average->thd_ratio * 100.0f);
     write_log(line);
+    thd_display_result(average);
 }

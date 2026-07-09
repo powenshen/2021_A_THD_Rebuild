@@ -5,6 +5,7 @@
  * - ADC0 input: PA27
  * - UART0: TX PA10, RX PA11, 115200
  * - UART1: TX PA17, RX PA18, 38400
+ * - I2C1 OLED: SCL PB2, SDA PB3, 400 kHz
  * - TIMER: TIMA0 publishes zero event to trigger ADC
  * - DMA: DMA_CH0 for ADC samples
  */
@@ -21,6 +22,8 @@ const TIMER1        = TIMER.addInstance();
 const UART          = scripting.addModule("/ti/driverlib/UART", {}, false);
 const UART1         = UART.addInstance();
 const UART2         = UART.addInstance();
+const I2C           = scripting.addModule("/ti/driverlib/I2C", {}, false);
+const I2C1          = I2C.addInstance();
 const ProjectConfig = scripting.addModule("/ti/project_config/ProjectConfig");
 
 SYSCTL.forceDefaultClkConfig = true;
@@ -69,6 +72,14 @@ UART2.enabledInterrupts = ["RX"];
 UART2.peripheral.$assign = "UART1";
 UART2.peripheral.rxPin.$assign = "PA18";
 UART2.peripheral.txPin.$assign = "PA17";
+
+I2C1.$name = "I2C";
+I2C1.basicEnableController = true;
+I2C1.basicControllerBusSpeed = 400000;
+I2C1.advAnalogGlitchFilter = "DISABLED";
+I2C1.peripheral.$assign = "I2C1";
+I2C1.peripheral.sclPin.$assign = "PB2";
+I2C1.peripheral.sdaPin.$assign = "PB3";
 
 ProjectConfig.genLibCMSIS = true;
 

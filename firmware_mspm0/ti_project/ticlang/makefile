@@ -30,6 +30,8 @@ APP_SOURCES = \
     $(USER_DIR)/algorithm/thd_algorithm.c \
     $(USER_DIR)/algorithm/window.c \
     $(USER_DIR)/output/thd_output.c \
+    $(USER_DIR)/output/thd_display.c \
+    $(USER_DIR)/drivers/ssd1309_i2c/ssd1309_i2c.c \
     $(USER_DIR)/platform/mspm0g3507/mspm0_platform.c
 
 OBJECTS = \
@@ -46,6 +48,7 @@ CFLAGS += \
     -I$(USER_DIR)/app \
     -I$(USER_DIR)/algorithm \
     -I$(USER_DIR)/output \
+    -I$(USER_DIR)/drivers/ssd1309_i2c \
     -I$(USER_DIR)/platform/mspm0g3507 \
     $(addprefix @,$(SYSCFG_OPT_FILES)) \
     -O2 \

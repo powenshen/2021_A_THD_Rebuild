@@ -87,6 +87,22 @@ extern "C" {
 
 
 
+
+/* Defines for I2C */
+#define I2C_INST                                                            I2C1
+#define I2C_INST_IRQHandler                                      I2C1_IRQHandler
+#define I2C_INST_INT_IRQN                                          I2C1_INT_IRQn
+#define I2C_BUS_SPEED_HZ                                                  400000
+#define GPIO_I2C_SDA_PORT                                                  GPIOB
+#define GPIO_I2C_SDA_PIN                                           DL_GPIO_PIN_3
+#define GPIO_I2C_IOMUX_SDA                                       (IOMUX_PINCM16)
+#define GPIO_I2C_IOMUX_SDA_FUNC                        IOMUX_PINCM16_PF_I2C1_SDA
+#define GPIO_I2C_SCL_PORT                                                  GPIOB
+#define GPIO_I2C_SCL_PIN                                           DL_GPIO_PIN_2
+#define GPIO_I2C_IOMUX_SCL                                       (IOMUX_PINCM15)
+#define GPIO_I2C_IOMUX_SCL_FUNC                        IOMUX_PINCM15_PF_I2C1_SCL
+
+
 /* Defines for UART_0 */
 #define UART_0_INST                                                        UART0
 #define UART_0_INST_FREQUENCY                                           32000000
@@ -151,6 +167,7 @@ void SYSCFG_DL_initPower(void);
 void SYSCFG_DL_GPIO_init(void);
 void SYSCFG_DL_SYSCTL_init(void);
 void SYSCFG_DL_TIMER_0_init(void);
+void SYSCFG_DL_I2C_init(void);
 void SYSCFG_DL_UART_0_init(void);
 void SYSCFG_DL_UART_1_init(void);
 void SYSCFG_DL_ADC12_0_init(void);
