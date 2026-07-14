@@ -13,6 +13,7 @@
 #define MAX_MEASURE_SAMPLE_RATE_HZ (2000000.0f)
 #define POINTS_PER_PERIOD (64.0f)
 #define VALID_FRAME_COUNT (4U)
+#define MAX_MEASURE_FRAME_ATTEMPTS (32U)
 #define AD9851_REFCLK_HZ (30000000.0f)   /* 30 MHz crystal on AD9851 module */
 
 typedef enum {
@@ -28,6 +29,7 @@ static volatile bool s_start_pending;
 static volatile uint8_t s_preset_pending;
 static thd_app_state_t s_state;
 static uint8_t s_valid_frames;
+static uint8_t s_measure_attempts;
 static float s_active_sample_rate_hz;
 static thd_algorithm_result_t s_accumulated;
 
@@ -102,6 +104,7 @@ static void start_measurement(void)
     }
 
     clear_accumulator();
+    s_measure_attempts = 0U;
     s_state = THD_APP_ESTIMATING;
 
     /* Enable AD9851 output at a default 1 kHz test tone.
@@ -149,6 +152,7 @@ void thd_app_init(void)
     s_capture_done = false;
     s_start_pending = false;
     s_preset_pending = 0U;
+    s_measure_attempts = 0U;
     s_active_sample_rate_hz = mspm0_platform_get_sample_rate();
     thd_output_ready();
 }
@@ -190,11 +194,17 @@ void thd_app_run(void)
     }
 
     if (s_state == THD_APP_MEASURING) {
+        s_measure_attempts++;
         if (result.valid && (result.thd_ratio <= 0.80f)) {
             add_result(&result);
         }
 
         if (s_valid_frames < VALID_FRAME_COUNT) {
+            if (s_measure_attempts >= MAX_MEASURE_FRAME_ATTEMPTS) {
+                thd_output_error("insufficient_valid_frames");
+                s_state = THD_APP_IDLE;
+                return;
+            }
             start_capture(s_active_sample_rate_hz);
             return;
         }

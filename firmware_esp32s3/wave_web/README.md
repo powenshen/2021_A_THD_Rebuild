@@ -6,11 +6,18 @@ ESP32-S3 is used only as a Wi-Fi display gateway.
 
 ```text
 MSPM0 PA17 UART1_TX -> ESP32-S3 GPIO17 RX
-MSPM0 PA18 UART1_RX <- ESP32-S3 GPIO18 TX
+MSPM0 PB7  UART1_RX <- ESP32-S3 GPIO18 TX
 MSPM0 GND           <-> ESP32-S3 GND
 ```
 
+On LP-MSPM0G3507, PB7 is directly available on BoosterPack pin 14, labelled
+`SPI_POCI`. No J14 change is required.
+
 UART settings: `38400 8N1`.
+
+Do not connect ESP32-S3 GPIO18 to MSPM0 PA18. PA18 is sampled as the MSPM0
+BSL invoke pin during reset, while a UART TX idles high; that connection makes
+the MSPM0 enter ROM BSL instead of starting this application.
 
 ## Wi-Fi
 

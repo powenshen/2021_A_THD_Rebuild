@@ -5,25 +5,25 @@
 
 /* ── Pin mapping (matches J2/J4 BoosterPack header) ─────────────── */
 
-/* AD9851 D7 — serial data (PA12: IOMUX_PINCM23) */
+/* AD9851 D7 — serial data (PA12: IOMUX_PINCM34) */
 #define AD9851_PORT_DATA       GPIOA
 #define AD9851_PIN_DATA        DL_GPIO_PIN_12
-#define AD9851_IOMUX_DATA      IOMUX_PINCM23
+#define AD9851_IOMUX_DATA      IOMUX_PINCM34
 
-/* AD9851 W_CLK — write clock (PA13: IOMUX_PINCM24) */
+/* AD9851 W_CLK — write clock (PA13: IOMUX_PINCM35) */
 #define AD9851_PORT_CLK        GPIOA
 #define AD9851_PIN_CLK         DL_GPIO_PIN_13
-#define AD9851_IOMUX_CLK       IOMUX_PINCM24
+#define AD9851_IOMUX_CLK       IOMUX_PINCM35
 
-/* AD9851 FQ_UD — frequency update (PB0: IOMUX_PINCM13) */
+/* AD9851 FQ_UD — frequency update (PB0: IOMUX_PINCM12) */
 #define AD9851_PORT_FQ_UD      GPIOB
 #define AD9851_PIN_FQ_UD       DL_GPIO_PIN_0
-#define AD9851_IOMUX_FQ_UD     IOMUX_PINCM13
+#define AD9851_IOMUX_FQ_UD     IOMUX_PINCM12
 
-/* AD9851 RESET — master reset (PA15: IOMUX_PINCM26) */
+/* AD9851 RESET — master reset (PA15: IOMUX_PINCM37) */
 #define AD9851_PORT_RESET      GPIOA
 #define AD9851_PIN_RESET       DL_GPIO_PIN_15
-#define AD9851_IOMUX_RESET     IOMUX_PINCM26
+#define AD9851_IOMUX_RESET     IOMUX_PINCM37
 
 /* ── 40-bit control word layout (serial mode, LSB-first) ────────── */
 /*

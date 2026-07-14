@@ -110,6 +110,7 @@ function drawBars(harm){
 }
 
 async function startMeasure(){
+  setBlank();
   measuring = true;
   $('status').textContent = 'measuring...';
   try {
@@ -120,6 +121,12 @@ async function startMeasure(){
 }
 
 function render(payload){
+  if(payload.error){
+    measuring = false;
+    lastSeq = payload.seq;
+    $('status').textContent = `measurement failed: ${payload.error}`;
+    return;
+  }
   $('freq').textContent = payload.freq == null ? '' : `${payload.freq} Hz`;
   $('thd').textContent = payload.thd_x100 == null ? '' : `${(payload.thd_x100 / 100).toFixed(2)} %`;
   $('vpp').textContent = payload.vpp == null ? '' : `${payload.vpp} mV`;
@@ -135,7 +142,7 @@ async function poll(){
     const r = await fetch('/data', {cache:'no-store'});
     const data = await r.json();
     if(data.hasData && data.payload){
-      if(data.payload.seq !== lastSeq || measuring){
+      if(data.payload.seq !== lastSeq){
         render(data.payload);
       }
     } else if(measuring) {
@@ -153,12 +160,19 @@ setInterval(poll, 400);
 </html>
 )HTML";
 
-static bool looksLikeMeasurementJson(const String &line)
+static bool looksLikeProtocolJson(const String &line)
 {
-    return line.startsWith("{") &&
-           (line.indexOf("\"freq\"") >= 0) &&
-           (line.indexOf("\"harm\"") >= 0) &&
-           (line.indexOf("\"wave\"") >= 0);
+    if (!line.startsWith("{") || !line.endsWith("}")) {
+        return false;
+    }
+
+    const bool measurement = (line.indexOf("\"seq\"") >= 0) &&
+                             (line.indexOf("\"freq\"") >= 0) &&
+                             (line.indexOf("\"harm\"") >= 0) &&
+                             (line.indexOf("\"wave\"") >= 0);
+    const bool error = (line.indexOf("\"seq\"") >= 0) &&
+                       (line.indexOf("\"error\"") >= 0);
+    return measurement || error;
 }
 
 static void pollMspm0()
@@ -167,7 +181,7 @@ static void pollMspm0()
         const char ch = (char) Serial1.read();
         if (ch == '\n') {
             rxLine.trim();
-            if (looksLikeMeasurementJson(rxLine)) {
+            if (looksLikeProtocolJson(rxLine)) {
                 latestJson = rxLine;
                 latestMillis = millis();
                 hasData = true;
@@ -211,6 +225,8 @@ static void handleData()
 static void handleStart()
 {
     measuring = true;
+    hasData = false;
+    latestJson = "";
     Serial1.write('X');
     Serial.println("Start requested, sent X to MSPM0 UART1");
     server.send(200, "application/json", "{\"ok\":true}");

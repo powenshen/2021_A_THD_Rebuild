@@ -8,10 +8,10 @@
  * AD9851 DDS Driver — serial loading mode
  *
  * Pin assignments (LP-MSPM0G3507 BoosterPack J2/J4):
- *   AD9851 D7     → PA12  (J2/J4 Pin 13, IOMUX_PINCM23)
- *   AD9851 W_CLK   → PA13  (J2/J4 Pin 12, IOMUX_PINCM24)
- *   AD9851 FQ_UD   → PB0   (J2/J4 Pin 33, IOMUX_PINCM13)
- *   AD9851 RESET   → PA15  (J2/J4 Pin 11, IOMUX_PINCM26)
+ *   AD9851 D7     → PA12  (IOMUX_PINCM34)
+ *   AD9851 W_CLK  → PA13  (IOMUX_PINCM35)
+ *   AD9851 FQ_UD  → PB0   (IOMUX_PINCM12)
+ *   AD9851 RESET  → PA15  (IOMUX_PINCM37)
  *
  * AD9851 D0-D6 hardwiring for serial mode:
  *   D0 → +5V, D1 → +5V, D2 → GND, D3–D6 → GND

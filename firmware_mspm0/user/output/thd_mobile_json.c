@@ -8,9 +8,13 @@
 #include "mspm0_platform.h"
 
 #define MOBILE_WAVE_POINTS (64U)
+#define MOBILE_JSON_BUFFER_SIZE (768U)
 #define PI_F (3.14159265358979323846f)
 
 static uint32_t s_seq;
+/* The linker reserves only 512 bytes for the stack. Keep the protocol frame in
+ * static storage so result formatting cannot overflow the MSPM0 stack. */
+static char s_line[MOBILE_JSON_BUFFER_SIZE];
 
 static float clamp_float(float value, float low, float high)
 {
@@ -70,7 +74,6 @@ static uint8_t reconstructed_wave_point(const thd_algorithm_result_t *result, ui
 
 void thd_mobile_json_send_result(const thd_algorithm_result_t *result)
 {
-    char line[768];
     size_t pos = 0U;
 
     if ((result == NULL) || (!result->valid)) {
@@ -89,26 +92,43 @@ void thd_mobile_json_send_result(const thd_algorithm_result_t *result)
 
     s_seq++;
 
-    append_text(line, sizeof(line), &pos, "{\"seq\":");
-    append_format_i32(line, sizeof(line), &pos, "", (int32_t) s_seq);
-    append_format_i32(line, sizeof(line), &pos, ",\"freq\":", freq_hz);
-    append_format_i32(line, sizeof(line), &pos, ",\"vpp\":", vpp_mv);
-    append_format_i32(line, sizeof(line), &pos, ",\"thd_x100\":", thd_x100);
-    append_text(line, sizeof(line), &pos, ",\"harm\":[");
-    append_format_i32(line, sizeof(line), &pos, "", harm1);
-    append_format_i32(line, sizeof(line), &pos, ",", harm2);
-    append_format_i32(line, sizeof(line), &pos, ",", harm3);
-    append_format_i32(line, sizeof(line), &pos, ",", harm4);
-    append_format_i32(line, sizeof(line), &pos, ",", harm5);
-    append_text(line, sizeof(line), &pos, "],\"wave\":[");
+    append_text(s_line, sizeof(s_line), &pos, "{\"seq\":");
+    append_format_i32(s_line, sizeof(s_line), &pos, "", (int32_t) s_seq);
+    append_format_i32(s_line, sizeof(s_line), &pos, ",\"freq\":", freq_hz);
+    append_format_i32(s_line, sizeof(s_line), &pos, ",\"vpp\":", vpp_mv);
+    append_format_i32(s_line, sizeof(s_line), &pos, ",\"thd_x100\":", thd_x100);
+    append_text(s_line, sizeof(s_line), &pos, ",\"harm\":[");
+    append_format_i32(s_line, sizeof(s_line), &pos, "", harm1);
+    append_format_i32(s_line, sizeof(s_line), &pos, ",", harm2);
+    append_format_i32(s_line, sizeof(s_line), &pos, ",", harm3);
+    append_format_i32(s_line, sizeof(s_line), &pos, ",", harm4);
+    append_format_i32(s_line, sizeof(s_line), &pos, ",", harm5);
+    append_text(s_line, sizeof(s_line), &pos, "],\"wave\":[");
 
     for (uint32_t i = 0; i < MOBILE_WAVE_POINTS; i++) {
         if (i != 0U) {
-            append_text(line, sizeof(line), &pos, ",");
+            append_text(s_line, sizeof(s_line), &pos, ",");
         }
-        append_format_i32(line, sizeof(line), &pos, "", reconstructed_wave_point(result, i));
+        append_format_i32(s_line, sizeof(s_line), &pos, "", reconstructed_wave_point(result, i));
     }
 
-    append_text(line, sizeof(line), &pos, "]}\n");
-    mspm0_platform_uart_write_string(MSPM0_PLATFORM_UART_AUX, line);
+    append_text(s_line, sizeof(s_line), &pos, "]}\n");
+    mspm0_platform_uart_write_string(MSPM0_PLATFORM_UART_AUX, s_line);
+}
+
+void thd_mobile_json_send_error(const char *code)
+{
+    size_t pos = 0U;
+
+    if (code == NULL) {
+        return;
+    }
+
+    s_seq++;
+    append_text(s_line, sizeof(s_line), &pos, "{\"seq\":");
+    append_format_i32(s_line, sizeof(s_line), &pos, "", (int32_t) s_seq);
+    append_text(s_line, sizeof(s_line), &pos, ",\"error\":\"");
+    append_text(s_line, sizeof(s_line), &pos, code);
+    append_text(s_line, sizeof(s_line), &pos, "\"}\n");
+    mspm0_platform_uart_write_string(MSPM0_PLATFORM_UART_AUX, s_line);
 }

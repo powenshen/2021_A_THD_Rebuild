@@ -15,7 +15,7 @@ ticlang/makefile       # TI Arm Clang 命令行构建入口
 
 - ADC0 input：PA27
 - UART0：TX PA10，RX PA11，115200
-- UART1：TX PA17，RX PA18，38400
+- UART1：TX PA17，RX PB7，38400（PB7 位于 BoosterPack pin 14，避开 PA18）
 - TIMER：TIMA0
 - DMA：DMA_CH0
 - SWD：PA19/PA20
@@ -48,4 +48,3 @@ gmake
 - 上电后应看到 ready 日志。
 - 发送字符 `X` 启动一次测量。
 - 被测信号接 PA27。
-

@@ -4,7 +4,10 @@
  * Pins intentionally follow references/21A-1:
  * - ADC0 input: PA27
  * - UART0: TX PA10, RX PA11, 115200
- * - UART1: TX PA17, RX PA18, 38400
+ * - UART1: TX PA17, RX PB7, 38400
+ *   PA18 is intentionally avoided because it is sampled as the BSL invoke pin
+ *   during reset. PB7 is directly available on BoosterPack pin 14 and does not
+ *   require the J14 PA9/PB23 selector.
  * - I2C1 OLED: SCL PB2, SDA PB3, 400 kHz
  * - TIMER: TIMA0 publishes zero event to trigger ADC
  * - DMA: DMA_CH0 for ADC samples
@@ -70,7 +73,7 @@ UART2.$name = "UART_1";
 UART2.targetBaudRate = 38400;
 UART2.enabledInterrupts = ["RX"];
 UART2.peripheral.$assign = "UART1";
-UART2.peripheral.rxPin.$assign = "PA18";
+UART2.peripheral.rxPin.$assign = "PB7";
 UART2.peripheral.txPin.$assign = "PA17";
 
 I2C1.$name = "I2C";
